@@ -1,0 +1,6 @@
+__pycache__/
+build/
+handmade/build*/
+factory_front/build*/
+factory_front/a31_config.h
+.DS_Store

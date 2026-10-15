@@ -1,0 +1,75 @@
+{
+  "commands": [
+    [
+      "make",
+      "-C",
+      "handmade",
+      "-B",
+      "FACTORY_FRONT_RAW_VERSION=ffraw-a31-r4",
+      "build/firmware_factory_front_raw.a24f"
+    ],
+    [
+      "make",
+      "-C",
+      "factory_front",
+      "-B",
+      "BUILD=build_a31",
+      "CFLAGS_EXTRA=-DFACTORY_FRONT_EMBEDDED_RAW=1 -DFACTORY_FRONT_A31=1 '-DFACTORY_FRONT_A31_CONFIG_HEADER=\"a31_config.h\"'",
+      "build_a31/factory_front_loader.bin"
+    ]
+  ],
+  "compiler": "SDCC : mcs51/z80/z180/r2k/r2ka/r3ka/r4k/r5k/r6k/sm83/tlcs90/ez80/z80n/r800/ds390/pic16/pic14/TININative/ds400/hc08/s08/stm8/pdk13/pdk14/pdk15/mos6502/mos65c02/f8/f8l TD- 4.6.0 #16555 (Mac OS X ppc)\npublished under GNU General Public License (GPL)",
+  "factory_source": "binary-only baseline, proprietary source not included",
+  "flash_writes": 0,
+  "hardware_access": false,
+  "layout": {
+    "a24f_crc32": 3980908433,
+    "a24f_sha256": "9a129a9027698e3779948a220e6d2c6c499c9291233e64f4a1b21fa59c386036",
+    "bank1_preserved": true,
+    "body_bytes": 13697,
+    "body_crc32": 997223823,
+    "body_sha256": "cb4a1208600a7009d93f7d6f1f4947eeec6f86cd896b7f9ec12bf84014ccb96d",
+    "changed_body_bytes": 12104,
+    "compressed_bytes": 8710,
+    "compressed_sha256": "b5aa8a756843350f6bbaaa986ce28b9b5612280f443427ad87f6a26982c4a6b9",
+    "container_bytes": 8722,
+    "container_free_bytes": 884,
+    "container_sha256": "1e1503e2a704acbb39668e2bdcd4b0990abb15794270f25be91c91f22b8d0df8",
+    "embedded_header_hex": "46525334813506228f6d703b",
+    "factory_common_crc32": 222138998,
+    "factory_restore_bytes_preserved": true,
+    "loader_bytes": 3833,
+    "loader_free_bytes": 456,
+    "loader_sha256": "441b903a257d0350386b42a01a1ef4d6223f6c5137e2f2c68d9b5f84fea7de62",
+    "vector_targets": [
+      9264,
+      21673,
+      21793,
+      21793
+    ],
+    "version": "ffraw-a31-r4",
+    "wrapper_sha256": "99db5e2ec62c2b24124385ca7cbab2f9dd63872f773b7c92cb0c483bbc129af4"
+  },
+  "raw": {
+    "a24f_crc32": 3980908433,
+    "a24f_sha256": "9a129a9027698e3779948a220e6d2c6c499c9291233e64f4a1b21fa59c386036",
+    "body_bytes": 13697,
+    "body_crc32": 997223823,
+    "body_sha256": "cb4a1208600a7009d93f7d6f1f4947eeec6f86cd896b7f9ec12bf84014ccb96d",
+    "compressed_bytes": 8710,
+    "compressed_sha256": "b5aa8a756843350f6bbaaa986ce28b9b5612280f443427ad87f6a26982c4a6b9",
+    "container_bytes": 8722,
+    "container_sha256": "1e1503e2a704acbb39668e2bdcd4b0990abb15794270f25be91c91f22b8d0df8",
+    "embedded_header_hex": "46525334813506228f6d703b",
+    "factory_common_crc32": 222138998,
+    "vector_targets": [
+      9264,
+      21673,
+      21793,
+      21793
+    ],
+    "version": "ffraw-a31-r4"
+  },
+  "status": "BYTE_IDENTICAL_REBUILD_PASS",
+  "uid_binding": false
+}
