@@ -1,0 +1,59 @@
+--- a/handmade/src/usb.h
++++ b/handmade/src/usb.h
+@@ -18,7 +18,8 @@
+ 
+ /* String descriptors */
+ #define USB_STR_MFG             "tiny"
+-#define USB_RAW_STR_PRODUCT     "custom ed4e39b7-CLEAN"
++/* Official SP uses this exact ABI identity; A24F retains our actual build ID. */
++#define USB_RAW_STR_PRODUCT     "custom 8516b768-CLEAN"
+ #ifndef RECOVERY_RAW_ONLY
+ #define USB_NATIVE_STR_PRODUCT  "custom dual-persona-native"
+ #endif
+@@ -90,7 +91,8 @@
+   0x07, 0x05, 0x81, 0x02, U16_LE(1024), 0x00,
+   0x06, 0x30, 0x0F, 0x00, U16_LE(0x0000),    /* SS Companion: bMaxBurst=15 */
+   0x07, 0x05, 0x02, 0x02, U16_LE(1024), 0x00,
+-  0x06, 0x30, 0x0F, 0x00, U16_LE(0x0000),
++  /* Bound one OUT burst to the CPU's 4 KiB landing buffer. */
++  0x06, 0x30, 0x03, 0x00, U16_LE(0x0000),
+   /* Alt 1: UAS — 4 bulk EPs + SS companions + pipe usage */
+   0x09, 0x04, 0x00, 0x01, 0x04, 0xFF, 0xFF, 0xFF, 0x00,
+   0x07, 0x05, 0x81, 0x02, U16_LE(1024), 0x00,           /* EP1 IN  Status */
+--- a/handmade/src/raw_runtime.inc
++++ b/handmade/src/raw_runtime.inc
+@@ -50,7 +50,9 @@
+ typedef struct {
+   uint16_t voltage_mv;
+   int16_t current_ma;
++  bool supply_fault;
+ } hw_status_t;
++_Static_assert(sizeof(hw_status_t) == 5, "official SP C0 ABI must be five bytes");
+ 
+ #ifdef RECOVERY_USERFW
+ static __xdata uint16_t hw_status_shunt_raw;
+@@ -61,19 +63,20 @@
+ #ifdef RECOVERY_USERFW
+   hw_status_shunt_raw = 0;
+   hw_status_bus_raw = 0;
+-  (void)ina231_read_u16(INA231_REG_SHUNT, &hw_status_shunt_raw);
+-  (void)ina231_read_u16(INA231_REG_BUS, &hw_status_bus_raw);
++  status->supply_fault = !ina231_read_u16(INA231_REG_SHUNT, &hw_status_shunt_raw);
++  status->supply_fault |= !ina231_read_u16(INA231_REG_BUS, &hw_status_bus_raw);
+   status->voltage_mv = (uint16_t)(((uint32_t)hw_status_bus_raw * 125) / 100);
+   status->current_ma = (int16_t)(((int32_t)(int16_t)hw_status_shunt_raw * 2500) /
+                                  INA231_SHUNT_UOHM);
+ #else
+   uint16_t shunt_raw = 0, bus_raw = 0;
+-  (void)ina231_read_u16(INA231_REG_SHUNT, &shunt_raw);
+-  (void)ina231_read_u16(INA231_REG_BUS, &bus_raw);
++  status->supply_fault = !ina231_read_u16(INA231_REG_SHUNT, &shunt_raw);
++  status->supply_fault |= !ina231_read_u16(INA231_REG_BUS, &bus_raw);
+   status->voltage_mv = (uint16_t)(((uint32_t)bus_raw * 125) / 100);
+   status->current_ma = (int16_t)(((int32_t)(int16_t)shunt_raw * 2500) /
+                                  INA231_SHUNT_UOHM);
+ #endif
++  status->supply_fault |= !gpio_read(GPIO_BOB_FLT_N);
+ }
+ 
+ static void do_usb_bulk_in(void) {

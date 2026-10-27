@@ -1,0 +1,60 @@
+{
+  "status": "PASS",
+  "checks": [
+    {
+      "name": "real_usb_product_matches_unmodified_sp",
+      "pass": true,
+      "detail": "custom 8516b768-CLEAN"
+    },
+    {
+      "name": "raw_out_burst_fits_landing_buffer",
+      "pass": true,
+      "detail": {
+        "out_bMaxBurst": 3,
+        "max_burst_bytes": 4096
+      }
+    },
+    {
+      "name": "i2c_to_firmware_c0_to_original_sp",
+      "pass": true,
+      "detail": {
+        "supplyVoltage": 12000,
+        "supplyCurrent": -2500,
+        "supplyFault": false,
+        "pcieLtssm": 120
+      }
+    },
+    {
+      "name": "sensor_nack_not_reported_as_healthy",
+      "pass": true,
+      "detail": {
+        "supplyVoltage": 0,
+        "supplyCurrent": 0,
+        "supplyFault": true,
+        "pcieLtssm": 120
+      }
+    },
+    {
+      "name": "physical_gpio_fault_preserved",
+      "pass": true,
+      "detail": {
+        "supplyVoltage": 12000,
+        "supplyCurrent": -2500,
+        "supplyFault": true,
+        "pcieLtssm": 120
+      }
+    },
+    {
+      "name": "original_tinygrad_1mib_to_8051_pio",
+      "pass": true,
+      "detail": {
+        "host_bulk_bytes": 1048576,
+        "firmware_completions": 256,
+        "payload_sha256": "fbbab289f7f94b25736c58be46a994c441fd02552cc6022352e3d86d2fab7c83",
+        "limitation": "USB hardware modeled as at most 4 KiB per completion; physical aggregation unverified"
+      }
+    }
+  ],
+  "hardware_io": false,
+  "sp_and_tinygrad_modified": false
+}

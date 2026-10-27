@@ -1,0 +1,12 @@
+{
+  "status": "COMPLETE_WRAPPER_BOOT_REPLAY_PASS",
+  "wrapper_sha256": "df52de4e874a2fc4063b83f4228182013f01f86aacd820243f777d8304755a3a",
+  "forward_instructions": 6190018,
+  "restore_instructions": 12177082,
+  "corrupt_raw_rejection_instructions": 18363822,
+  "forward_spi_transactions": 0,
+  "restore_reads": 112,
+  "flash_writes": 0,
+  "uid_read_or_binding": false,
+  "hardware_validated": false
+}

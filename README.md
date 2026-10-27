@@ -58,3 +58,7 @@ zsh macos/build_app.sh
 要重复检查已暂存/提交的 Git 文件，运行 `zsh verification/verify_clean_export.sh`；它在新的临时目录重建，并保留路径和输出供核对。
 这是构建和归档验收，没有新增硬件刷写、模型运行、Windows、热拔插或道路测试。
 当前产物不承诺兼容要求 `8516b768` 的官方 nightly。固件槽不能直接当作整片镜像从地址0刷入。
+
+## SP8516-R1 离线候选
+
+与原版 R4 分开归档的固件侧适配源码和 BIN 位于 [`versions/sp8516-r1/`](versions/sp8516-r1/README.md)。该候选无需修改 SP/tinygrad，尚未完成实机验收；不要把它与已归档 R4 混淆。

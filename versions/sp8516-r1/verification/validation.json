@@ -1,0 +1,22 @@
+{
+  "status": "OFFLINE_FIRMWARE_DEVELOPMENT_COMPLETE_HIL_PENDING",
+  "firmware_sha256": "df52de4e874a2fc4063b83f4228182013f01f86aacd820243f777d8304755a3a",
+  "firmware_bytes": 98016,
+  "sp_changes": [],
+  "tinygrad_changes": [],
+  "unmodified_host_reference_verified_against_git": true,
+  "protocol_model_e2e_checks": 6,
+  "firmware_instruction_regressions": 102,
+  "complete_wrapper_boot_and_corruption_recovery": "PASS",
+  "reproducible_build": true,
+  "hardware_io": false,
+  "installable_release": false,
+  "limits": [
+    "Actual INA231 and GPIO1 wiring/calibration unknown",
+    "USB aggregation and throughput unmeasured",
+    "No real JIT/Tensor/GPU/model/Windows/hotplug run",
+    "Old installer intentionally not reused",
+    "Pinned current official version only"
+  ],
+  "historical_power_evidence": "Direct C0 00000000 with PCIe down on 2026-09-15; after connection PCIe reached L0, no repeated C0 in reviewed segment; positive physical I2C data unproven"
+}

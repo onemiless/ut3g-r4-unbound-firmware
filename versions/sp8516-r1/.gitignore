@@ -1,0 +1,5 @@
+__pycache__/
+candidate/
+source/handmade/build*/
+source/factory_front/build*/
+source/factory_front/a31_config.h
