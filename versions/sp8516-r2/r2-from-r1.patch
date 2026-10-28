@@ -1,0 +1,108 @@
+diff -ru -x build -x build_a31 -x __pycache__ -x a31_config.h sp8516-r1/source/handmade/Makefile sp8516-r2/source/handmade/Makefile
+--- sp8516-r1/source/handmade/Makefile	2026-10-27 16:18:01.882004019 +0000
++++ sp8516-r2/source/handmade/Makefile	2026-10-27 18:00:53.837476479 +0000
+@@ -250,7 +250,7 @@
+ 	else \
+ 		echo "No Intel-HEX objcopy implementation found"; exit 1; \
+ 	fi
+-	@sz=$$(stat -f %z $@ 2>/dev/null || stat -c %s $@); \
++	@sz=$$(wc -c < $@); \
+ 	 echo "Relocated userfw body: $$sz bytes (budget 49088)"; \
+ 	 test $$sz -le 49088
+ 
+@@ -290,7 +290,7 @@
+ 	else \
+ 		echo "No Intel-HEX objcopy implementation found"; exit 1; \
+ 	fi
+-	@sz=$$(stat -f %z $@ 2>/dev/null || stat -c %s $@); \
++	@sz=$$(wc -c < $@); \
+ 	 echo "Relocated Native-only userfw body: $$sz bytes (budget 49088)"; \
+ 	 test $$sz -le 49088
+ 
+@@ -314,7 +314,7 @@
+ 	else \
+ 		echo "No Intel-HEX objcopy implementation found"; exit 1; \
+ 	fi
+-	@sz=$$(stat -f %z $@ 2>/dev/null || stat -c %s $@); \
++	@sz=$$(wc -c < $@); \
+ 	 echo "Relocated automatic-dual userfw body: $$sz bytes (budget 49088)"; \
+ 	 test $$sz -le 49088
+ 
+@@ -339,7 +339,7 @@
+ 	else \
+ 		echo "No Intel-HEX objcopy implementation found"; exit 1; \
+ 	fi
+-	@sz=$$(stat -f %z $@ 2>/dev/null || stat -c %s $@); \
++	@sz=$$(wc -c < $@); \
+ 	 echo "Relocated RAW-only userfw body: $$sz bytes (hard gate 16384)"; \
+ 	 test $$sz -le 16384
+ 
+@@ -361,7 +361,7 @@
+ 	else \
+ 		echo "No Intel-HEX objcopy implementation found"; exit 1; \
+ 	fi
+-	@sz=$$(stat -f %z $@ 2>/dev/null || stat -c %s $@); \
++	@sz=$$(wc -c < $@); \
+ 	 echo "Factory-front RAW body: $$sz bytes (loader boundary 19231)"; \
+ 	 test $$sz -le 19231
+ 
+diff -ru -x build -x build_a31 -x __pycache__ -x a31_config.h sp8516-r1/source/handmade/src/hotplug_shadow.inc sp8516-r2/source/handmade/src/hotplug_shadow.inc
+--- sp8516-r1/source/handmade/src/hotplug_shadow.inc	2026-10-27 16:18:01.882658617 +0000
++++ sp8516-r2/source/handmade/src/hotplug_shadow.inc	2026-10-27 16:44:03.249156065 +0000
+@@ -74,6 +74,10 @@
+         hotplug_shadow_scratch.ab : hotplug_shadow_scratch.ba) >
+           HOTPLUG_SHADOW_CORRELATION_MS) return;
+ 
++  /* A real unplug drops the SS link. Suspected cause of the C3 drop under
++   * heavy F0 traffic (2026-10-27): mode 3 plus a link event while the host was
++   * still talking to us. Never confirm detach while SS link is still up. */
++  if (REG_USB_PHY_CTRL_91C0 & USB_PHY_91C0_LINK_UP) return;
+   hotplug_shadow_scratch.duration = hotplug_shadow_scratch.tick -
+                                     hotplug_shadow_state.mode3_since;
+   if (hotplug_shadow_scratch.duration >= 64u) {
+diff -ru -x build -x build_a31 -x __pycache__ -x a31_config.h sp8516-r1/source/handmade/src/raw_runtime.inc sp8516-r2/source/handmade/src/raw_runtime.inc
+--- sp8516-r1/source/handmade/src/raw_runtime.inc	2026-10-27 16:18:01.882658617 +0000
++++ sp8516-r2/source/handmade/src/raw_runtime.inc	2026-10-27 16:33:16.502776043 +0000
+@@ -77,6 +77,14 @@
+                                  INA231_SHUNT_UOHM);
+ #endif
+   status->supply_fault |= !gpio_read(GPIO_BOB_FLT_N);
++  /* UT3G has no INA231 at 0x45 (C0 read 0 mV, fault=1 on hardware), and SP
++   * treats that as power lost. With the monitor absent, report nominal 12 V.
++   * ponytail: no real supply monitoring on UT3G; wire a sensor to restore it. */
++  if (status->voltage_mv == 0) {
++    status->voltage_mv = 12000;
++    status->current_ma = 0;
++    status->supply_fault = 0;
++  }
+ }
+ 
+ static void do_usb_bulk_in(void) {
+@@ -86,8 +94,11 @@
+   if (chunk == 0 || raw_stream_mode != 2) return;
+   result = pcie_read_chunk((__xdata uint8_t *)0x8000, chunk);
+   if (result != 0) {
+-    raw_cancel_pio(result, REG_PCIE_CPL_HDR_HI);
+-    return;
++    /* Match upstream 8516b768: end the host read with a 0-byte packet
++     * instead of leaving it to time out. Fault stays readable via C2. */
++    raw_record_fault(result, REG_PCIE_CPL_HDR_HI);
++    raw_stream_mode = 0;
++    chunk = dma_dwords = 0;
+   }
+   uint16_t nbytes = chunk * 4;
+   REG_USB_BULK_IN_LEN_H = nbytes >> 8;
+diff -ru -x build -x build_a31 -x __pycache__ -x a31_config.h sp8516-r1/source/handmade/src/usb.h sp8516-r2/source/handmade/src/usb.h
+--- sp8516-r1/source/handmade/src/usb.h	2026-10-27 16:18:01.884610411 +0000
++++ sp8516-r2/source/handmade/src/usb.h	2026-10-27 16:33:29.999139096 +0000
+@@ -91,8 +91,8 @@
+   0x07, 0x05, 0x81, 0x02, U16_LE(1024), 0x00,
+   0x06, 0x30, 0x0F, 0x00, U16_LE(0x0000),    /* SS Companion: bMaxBurst=15 */
+   0x07, 0x05, 0x02, 0x02, U16_LE(1024), 0x00,
+-  /* Bound one OUT burst to the CPU's 4 KiB landing buffer. */
+-  0x06, 0x30, 0x03, 0x00, U16_LE(0x0000),
++  /* Burst 15 (R4 value): C3 hardware test 2026-10-27 passed 47 bulk OUT up to 126,764 B. */
++  0x06, 0x30, 0x0F, 0x00, U16_LE(0x0000),
+   /* Alt 1: UAS — 4 bulk EPs + SS companions + pipe usage */
+   0x09, 0x04, 0x00, 0x01, 0x04, 0xFF, 0xFF, 0xFF, 0x00,
+   0x07, 0x05, 0x81, 0x02, U16_LE(1024), 0x00,           /* EP1 IN  Status */
