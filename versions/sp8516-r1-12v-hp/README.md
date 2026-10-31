@@ -51,3 +51,13 @@ logic was unchanged. Restore plan pins HP -> the verified R1-12V full image.
 Bench evidence, owner hotplug instructions and acceptance limitations live in
 the workspace reports/T-20261031-11/. A continuous-load pass does not establish
 physical hotplug reliability or validate the R2 LINK_UP assumption.
+
+Unattended bench completed under the revised owner instructions:
+BMV6 180.043 s / 3602 frames, CTV3M 180.048 s / 3602 frames,
+LSMV2 180.008 s / 3601 frames; then LSMV2 600.032 s / 12001 frames.
+All were approximately 20 Hz with maximum reported frameDropPerc 0,
+Panda noOutput, controls disabled, LTSSM 0x78, nominal 12000 mV and no
+supplyFault. Dock USB devnum stayed 2 and no new dock disconnect/reset/
+enumeration events appeared in the per-run kernel logs.
+The original reported failure and physical hotplug on this HP build remain
+unverified; owner will perform USB-only hotplug with automatic logging later.
