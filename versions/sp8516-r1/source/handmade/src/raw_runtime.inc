@@ -220,16 +220,22 @@ static void raw_handle_usb_control(void) {
        * wIndex high byte selects bank (0=normal, 1=PHY/switch via DPX). */
       uint16_t addr = ((uint16_t)wValH << 8) | wValL;
       uint8_t bank = REG_USB_SETUP_WIDX_H;
-      uint16_t maxlen = is_usb2 ? 64 : 512;
-      uint16_t rlen = (wLen > maxlen) ? maxlen : wLen;
-      uint16_t vi;
-      for (vi = 0; vi < rlen; vi++) {
-        if (bank) DPX = bank;
-        uint8_t val = XDATA_REG8(addr + vi);
-        if (bank) DPX = 0x00;
-        DESC_BUF[vi] = val;
+      /* Fence polls use one byte in bank 0; avoid the generic copy loop. */
+      if (wLen == 1 && bank == 0) {
+        DESC_BUF[0] = XDATA_REG8(addr);
+        usb_send_data(1);
+      } else {
+        uint16_t maxlen = is_usb2 ? 64 : 512;
+        uint16_t rlen = (wLen > maxlen) ? maxlen : wLen;
+        uint16_t vi;
+        for (vi = 0; vi < rlen; vi++) {
+          if (bank) DPX = bank;
+          uint8_t val = XDATA_REG8(addr + vi);
+          if (bank) DPX = 0x00;
+          DESC_BUF[vi] = val;
+        }
+        usb_send_data(rlen);
       }
-      usb_send_data(rlen);
     } else if (bmReq == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && bReq == 0xE5) {
       /* Vendor write XDATA via control.  wValue=addr, wIndex low=val.
        * wIndex high byte selects bank (0=normal, 1=PHY/switch via DPX). */
