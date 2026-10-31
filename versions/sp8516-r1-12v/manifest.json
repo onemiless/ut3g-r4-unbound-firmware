@@ -1,6 +1,6 @@
 {
-  "status": "OFFLINE_CANDIDATE_NOT_FOR_FLASH",
-  "firmware": "UT3G_SP8516_UNBOUND_R1_OFFLINE.bin",
+  "status": "HARDWARE_BENCH_ACCEPTED",
+  "firmware": "UT3G_SP8516_UNBOUND_R1_12V.bin",
   "wrapper_sha256": "6b3d8883395cf1b4d585067ba89405402c181d60aa3e3ecc64db4651830898a9",
   "bytes": 98016,
   "raw": {
