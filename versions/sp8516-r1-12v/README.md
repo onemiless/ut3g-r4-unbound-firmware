@@ -16,3 +16,11 @@ Patched wrapper (98016 bytes):
 Board-specific private full image (not committed):
 `628498e6b7847fbaae3f789c303a02a560b681d54bbd2fe31a923351de85171e`.
 Hardware acceptance and rollback evidence: workspace report `reports/T-20261031-09/SUMMARY.md`.
+
+FIX round 1 acceptance: standard manager onroad/offroad bench cycles completed
+for all three locally downloaded Chestnut bundles (BMV6, CTV3M, LSMV2), each
+with >180 seconds of big-model frames at ~20 Hz, no dropped frames reported,
+12000 mV / no supply fault / LTSSM 0x78, and READY offroad. Owner confirmed
+the final physical icon was green without "!". R1-12V retained. Temporary
+bench ignition/noOutput/MOCK scaffolding was reverted; this is bench evidence,
+not a real-car driving or controls validation. See workspace round1/results.json.
