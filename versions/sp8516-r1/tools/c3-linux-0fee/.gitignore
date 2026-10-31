@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.bin
+*.tar
+*.log
+backup*/
+r1-write/
+r1-preflight/
+activation.json
+bench-restoration.json
+run/
