@@ -31,7 +31,7 @@ def offroad():
     raise RuntimeError('缺少可确认Offroad状态；不得伪造参数绕过')
 
 
-def candidates(root=SYSFS):
+def candidates(root=SYSFS, recovery_usb2=False):
   found = []
   for path in sorted(root.iterdir()):
     try:
@@ -39,12 +39,15 @@ def candidates(root=SYSFS):
     except (OSError, UnicodeError):
       continue
     identity = (fields['idVendor'], fields['idProduct'], fields['manufacturer'], fields['speed'])
-    if identity == ('3801', '0001', 'tiny', '5000') and fields['product'] in PRODUCTS.values():
+    if identity[:3] == ('3801', '0001', 'tiny') and fields['speed'] in (('12', '480') if recovery_usb2 else ('5000',)) and fields['product'] in PRODUCTS.values():
       found.append((path, fields))
   return found
 
 
 class Session:
+  def __init__(self, recovery_usb2=False):
+    self.recovery_usb2 = recovery_usb2
+
   def __enter__(self):
     self.fd = self.lock = None
     self.deadline = time.monotonic() + 600
@@ -54,7 +57,7 @@ class Session:
       offroad()
       self.lock = os.open('/run/lock/ut3g-customer.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
       fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-      items = candidates()
+      items = candidates(recovery_usb2=self.recovery_usb2)
       if len(items) != 1:
         raise RuntimeError('需要恰好一块受支持的RAW USB3底座；原厂/ROM/未知/多底座不自动处理')
       self.path, self.identity = items[0]

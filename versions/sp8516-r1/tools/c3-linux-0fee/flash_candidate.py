@@ -11,6 +11,7 @@ parser.add_argument('--plan',type=pathlib.Path,required=True)
 parser.add_argument('--out',type=pathlib.Path,required=True)
 parser.add_argument('--write',action='store_true')
 parser.add_argument('--native',action='store_true',help='Explicit native/BOT recovery, never automatic')
+parser.add_argument('--recover-usb2',action='store_true',help='RAW USB2 restore to exact R1 only')
 args=parser.parse_args()
 plan=json.loads(args.plan.read_text())
 write=args.write
@@ -26,7 +27,9 @@ assert sha(expected_source)==plan['source_sha256'] and sha(expected_target)==pla
 assert expected_source[:256]==expected_target[:256] and expected_source[0x17fe0:]==expected_target[0x17fe0:]
 assert expected_source[4:16]==b'AAAABBBC0FEE'
 assert 'eb656815787ee0a3dfa844879c55134d58ccea339a8f49bd57dc7c164e5fb525' in (plan['source_sha256'],plan['target_sha256'])
-with (NativeSession() if args.native else RawSession()) as session:
+if args.recover_usb2:
+ assert not args.native and plan['target_sha256']=='eb656815787ee0a3dfa844879c55134d58ccea339a8f49bd57dc7c164e5fb525'
+with (NativeSession() if args.native else RawSession(recovery_usb2=args.recover_usb2)) as session:
  transport=session if args.native else session.transport
  spi=SPI(transport)
  extra={}
