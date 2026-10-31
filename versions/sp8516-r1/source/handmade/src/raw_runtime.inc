@@ -1,3 +1,37 @@
+/* Trace-only: Timer2 is unused by the RAW runtime. E5 5c00=1 resets
+ * capture; =2 records, =0 freezes. 60 entries stop rather than overwrite. */
+typedef struct { uint16_t tick; uint8_t event, phase, slot, count_hi, count_lo, dma; } upload_trace_entry_t;
+typedef struct { uint8_t enabled, count; uint16_t clock; upload_trace_entry_t entries[60]; } upload_trace_t;
+static volatile __xdata __at(0x5C00) upload_trace_t upload_trace;
+_Static_assert(sizeof(upload_trace_t) <= 512, "upload trace overlaps retained trace");
+static uint16_t upload_clock(void) {
+  uint8_t hi, lo;
+  do { hi = XDATA_REG8V(0xCC20); lo = XDATA_REG8V(0xCC21); } while (hi != XDATA_REG8V(0xCC20));
+  return 0xFFFFu - (((uint16_t)hi << 8) | lo);
+}
+static void upload_record(uint8_t event) {
+  uint8_t n;
+  if (upload_trace.enabled == 1) {
+    REG_TIMER2_CSR = TIMER_CSR_CLEAR;
+    REG_TIMER2_CSR = TIMER_CSR_EXPIRED;
+    REG_TIMER2_DIV &= 0xF8;
+    REG_TIMER2_THRESHOLD_LO = 0xFF;
+    REG_TIMER2_THRESHOLD_HI = 0xFF;
+    REG_TIMER2_CSR = TIMER_CSR_ENABLE;
+    upload_trace.count = 0; upload_trace.enabled = 2;
+  }
+  if (upload_trace.enabled != 2 || upload_trace.count >= 60) return;
+  n = upload_trace.count;
+  upload_trace.entries[n].tick = upload_clock();
+  upload_trace.entries[n].event = event;
+  upload_trace.entries[n].phase = REG_USB_CTRL_PHASE;
+  upload_trace.entries[n].slot = REG_NVME_CMD_PARAM;
+  upload_trace.entries[n].count_hi = REG_NVME_SECTOR_COUNT_HI;
+  upload_trace.entries[n].count_lo = REG_NVME_SECTOR_COUNT_LO;
+  upload_trace.entries[n].dma = REG_NVME_CTRL_STATUS;
+  upload_trace.count = n + 1;
+}
+
 
 /* RAW-only streaming state and hardware-status ABI. */
 static uint32_t __xdata dma_dwords;
@@ -220,22 +254,17 @@ static void raw_handle_usb_control(void) {
        * wIndex high byte selects bank (0=normal, 1=PHY/switch via DPX). */
       uint16_t addr = ((uint16_t)wValH << 8) | wValL;
       uint8_t bank = REG_USB_SETUP_WIDX_H;
-      /* Fence polls use one byte in bank 0; avoid the generic copy loop. */
-      if (wLen == 1 && bank == 0) {
-        DESC_BUF[0] = XDATA_REG8(addr);
-        usb_send_data(1);
-      } else {
-        uint16_t maxlen = is_usb2 ? 64 : 512;
-        uint16_t rlen = (wLen > maxlen) ? maxlen : wLen;
-        uint16_t vi;
-        for (vi = 0; vi < rlen; vi++) {
-          if (bank) DPX = bank;
-          uint8_t val = XDATA_REG8(addr + vi);
-          if (bank) DPX = 0x00;
-          DESC_BUF[vi] = val;
-        }
-        usb_send_data(rlen);
+      upload_trace.clock = upload_clock();
+      uint16_t maxlen = is_usb2 ? 64 : 512;
+      uint16_t rlen = (wLen > maxlen) ? maxlen : wLen;
+      uint16_t vi;
+      for (vi = 0; vi < rlen; vi++) {
+        if (bank) DPX = bank;
+        uint8_t val = XDATA_REG8(addr + vi);
+        if (bank) DPX = 0x00;
+        DESC_BUF[vi] = val;
       }
+      usb_send_data(rlen);
     } else if (bmReq == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && bReq == 0xE5) {
       /* Vendor write XDATA via control.  wValue=addr, wIndex low=val.
        * wIndex high byte selects bank (0=normal, 1=PHY/switch via DPX). */
@@ -247,6 +276,7 @@ static void raw_handle_usb_control(void) {
       if (bank) DPX = 0x00;
       usb_send_zlp();
     } else if (bmReq == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && bReq == 0xF2) {
+      upload_record(1);
       /* 0xF2: SRAM DMA — init DMA engine and arm for bulk transfer.
       *   wValue bit 15 = direction: 0=BULK OUT (host→SRAM), 1=BULK IN (SRAM→host)
       *   wValue bits 0-14 = total sector count (C426:C427)
@@ -277,7 +307,9 @@ static void raw_handle_usb_control(void) {
       REG_NVME_SECTOR_COUNT_LO = (uint8_t)(sectors & 0xFF);
       REG_NVME_CTRL_STATUS = NVME_CTRL_DMA_START | (bulk_in ? 0 : NVME_CTRL_WRITE_DIR);
       REG_NVME_CMD_PARAM   = slot_sel;
+      upload_record(2);
       usb_send_zlp();
+      upload_record(3);
     } else if (bmReq == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && bReq == 0xF3) {
       /* 0xF3: PCIe power control.
        *   wValue low bit 0 = 0 power off, 1 power on. */
@@ -339,6 +371,7 @@ static void raw_handle_usb_control(void) {
     REG_USB_DMA_TRIGGER = USB_DMA_RECV;
     REG_USB_CTRL_PHASE = USB_CTRL_PHASE_STAT_OUT;
   } else if (phase & USB_CTRL_PHASE_DATA_IN || phase & USB_CTRL_PHASE_STAT_IN) {
+    upload_record(4);
     // USB_CTRL_PHASE_DATA_IN on USB 2.0, USB_CTRL_PHASE_STAT_IN on USB 3.0
     if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) &&
         REG_USB_SETUP_BREQ == 0xF0 && raw_f0_pending) {
@@ -424,6 +457,7 @@ static void raw_handle_usb_control(void) {
 /*=== ISR ===*/
 
 void handle_usb_bulk_data(void) {
+  upload_record(5);
   uint8_t bulk_cfg1, bulk_cfg2;
   bulk_cfg1 = REG_USB_EP_CFG1;
   bulk_cfg2 = REG_USB_EP_CFG2;
@@ -537,6 +571,8 @@ void raw_runtime_service_auto_f3(void) {
 #endif
 
 void raw_runtime_start(void) {
+  upload_trace.enabled = 0;
+  upload_trace.count = 0;
   event_trace_record(EVENT_TRACE_EVENT_RAW_START, REG_USB_PERIPH_STATUS);
   is_usb2 = 0;
   dma_dwords = 0;
@@ -603,6 +639,7 @@ void raw_runtime_usb_irq(uint8_t periph_status) {
     handle_usb_bulk_data();
   } else if (periph_status & USB_PERIPH_EP_COMPLETE) {
     uint8_t ep = REG_USB_EP_READY;
+    upload_record(6);
     REG_USB_EP_READY = ep;
   } else if (periph_status & USB_PERIPH_LINK_EVENT) {
     event_trace_record(EVENT_TRACE_EVENT_USB_LINK, periph_status);
