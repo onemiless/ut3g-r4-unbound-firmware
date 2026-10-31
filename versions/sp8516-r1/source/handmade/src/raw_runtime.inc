@@ -77,6 +77,12 @@ static void hw_status_read(__xdata hw_status_t *status) {
                                  INA231_SHUNT_UOHM);
 #endif
   status->supply_fault |= !gpio_read(GPIO_BOB_FLT_N);
+  /* UT3G has no INA231 at 0x45 (C0 read 0 mV, fault=1), and SP treats that as power lost. Report nominal 12 V. */
+  if (status->voltage_mv == 0) {
+    status->voltage_mv = 12000;
+    status->current_ma = 0;
+    status->supply_fault = 0;
+  }
 }
 
 static void do_usb_bulk_in(void) {

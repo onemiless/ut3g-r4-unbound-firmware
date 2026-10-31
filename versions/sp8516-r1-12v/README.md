@@ -1,0 +1,18 @@
+# R1-12V (T-20261031-09)
+
+R1 archive `339dc1c`, with only the requested nominal-voltage hunk in
+`../sp8516-r1/source/handmade/src/raw_runtime.inc`. Zero reported voltage becomes
+12000 mV, 0 mA, supply_fault=0. This board has no INA231; this is not real supply monitoring.
+No R2 USB burst, hotplug, bulk-in or Makefile changes. Burst remains 3,
+product custom 8516b768-CLEAN, VID/PID 3801:0001.
+
+Build: `python3 versions/sp8516-r1/build.py` using SDCC 4.6.0 #16555.
+Before patching, this reproduced the R1 wrapper SHA-256
+`df52de4e874a2fc4063b83f4228182013f01f86aacd820243f777d8304755a3a`.
+No build-environment workaround or source Makefile edit was needed.
+Patched wrapper (98016 bytes):
+`6b3d8883395cf1b4d585067ba89405402c181d60aa3e3ecc64db4651830898a9`.
+
+Board-specific private full image (not committed):
+`628498e6b7847fbaae3f789c303a02a560b681d54bbd2fe31a923351de85171e`.
+Hardware acceptance and rollback evidence: workspace report `reports/T-20261031-09/SUMMARY.md`.
