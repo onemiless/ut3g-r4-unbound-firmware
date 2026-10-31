@@ -1,0 +1,10 @@
+{
+  "status": "PASS",
+  "schema": "ut3g-r1-tools-package-check-v1",
+  "python_files_parsed": 11,
+  "local_imports": "PASS",
+  "firmware_bytes": 98016,
+  "firmware_sha256": "df52de4e874a2fc4063b83f4228182013f01f86aacd820243f777d8304755a3a",
+  "hardware_opened": false,
+  "flash_writes": 0
+}

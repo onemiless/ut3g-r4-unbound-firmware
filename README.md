@@ -61,4 +61,4 @@ zsh macos/build_app.sh
 
 ## SP8516-R1 离线候选
 
-与原版 R4 分开归档的固件侧适配源码和 BIN 位于 [`versions/sp8516-r1/`](versions/sp8516-r1/README.md)。该候选无需修改 SP/tinygrad，尚未完成实机验收；不要把它与已归档 R4 混淆。
+与原版 R4 分开归档的固件侧适配源码和 BIN 位于 [`versions/sp8516-r1/`](versions/sp8516-r1/README.md)。该候选无需修改 SP/tinygrad。2026-10-31 已在一块 0FEE 底座完成 R1 刷写、冷启动核验及一分钟静态推理，见 [C3 Linux 本板工具与验证记录](versions/sp8516-r1/tools/c3-linux-0fee/README.md)。这不是通用或整车路用验收；不要把它与已归档 R4 混淆。

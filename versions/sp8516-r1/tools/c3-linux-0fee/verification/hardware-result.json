@@ -1,0 +1,73 @@
+{
+  "schema": "ut3g-r1-0fee-hardware-summary-v1",
+  "date": "2026-10-31",
+  "board": {
+    "factory_serial": "AAAABBBC0FEE",
+    "flash_uid": "4250304833343816113545184c028278",
+    "jedec": "854012",
+    "flash_bytes": 262144
+  },
+  "backup": {
+    "reads": 3,
+    "equal": true,
+    "sha256": "016df119f42ccb841745ba7d3eece73bbf538fff7e7f3113e72ec794d04316bb"
+  },
+  "write": {
+    "sectors": [
+      23,
+      15,
+      14,
+      13,
+      11,
+      10,
+      7,
+      0
+    ],
+    "postwrite_full_reads": 3,
+    "mac_independent_hash_check": true,
+    "target_full_sha256": "eb656815787ee0a3dfa844879c55134d58ccea339a8f49bd57dc7c164e5fb525",
+    "wrapper_sha256": "df52de4e874a2fc4063b83f4228182013f01f86aacd820243f777d8304755a3a",
+    "config_preserved": true,
+    "tail_preserved": true,
+    "registers_and_protection_restored": true
+  },
+  "activation": {
+    "user_confirmed_external_power_and_usb_disconnect": true,
+    "usb_mbps": 5000,
+    "raw_alt0_out_bmaxburst": 3,
+    "postboot_full_reads": 3,
+    "equal_to_written_target": true
+  },
+  "inference": {
+    "status": "PASS",
+    "source_commit": "843dafca1098e80cdc44544c7578944ec886dd07",
+    "tinygrad_commit": "8ba9558ccbe4424d466668290bf2043f0ae29274",
+    "method": "real camerad + stock modeld --demo as comma; offroad/noOutput; temporary onroad power policy and CPU watchdog",
+    "seconds": 60.013,
+    "big_frames": 1200,
+    "finite_checked_frames": 1200,
+    "small_frames": 0,
+    "rate_hz": 19.9956,
+    "execution_ms": {
+      "min": 34.9872000515461,
+      "p50": 35.51279567182064,
+      "p95": 35.85571739822626,
+      "p99": 36.03252712637186,
+      "max": 38.367558270692825,
+      "mean": 35.518544083461165,
+      "over_50ms": 0
+    },
+    "frame_id_gaps": 3,
+    "valid_frames": 0,
+    "modeld_exit": 0,
+    "camerad_exit": 0
+  },
+  "limitations": [
+    "One physical board; no general support claim.",
+    "Static demo lacks full calibration chain (valid=0); no road/control/accuracy validation.",
+    "No endurance, Windows or hotplug acceptance.",
+    "Factory image restore has not been hardware-tested by this publication.",
+    "Earlier initialization/USB failures and dependence on clean power-on remain unresolved."
+  ],
+  "private_artifacts_included": false
+}
