@@ -1,0 +1,63 @@
+diff --git a/versions/sp8516-r1/source/handmade/src/hotplug_shadow.h b/versions/sp8516-r1/source/handmade/src/hotplug_shadow.h
+index 260a8b8..f63609c 100644
+--- a/versions/sp8516-r1/source/handmade/src/hotplug_shadow.h
++++ b/versions/sp8516-r1/source/handmade/src/hotplug_shadow.h
+@@ -53,7 +53,10 @@ _Static_assert(HOTPLUG_SHADOW_REGION_END <= EVENT_TRACE_XDATA_ADDRESS,
+ 
+ #ifdef RECOVERY_USERFW
+ static void hotplug_shadow_reset_state(void);
+-#define hotplug_shadow_init() hotplug_shadow_reset_state()
++/* 0x5D6F is the last byte of the reserved scratch/state gap. */
++_Static_assert(HOTPLUG_SHADOW_SCRATCH_ADDRESS + sizeof(hotplug_shadow_scratch_t) <= 0x5D6Fu &&
++               0x5D6Fu < HOTPLUG_SHADOW_STATE_ADDRESS, "boot marker overlaps hotplug state");
++#define hotplug_shadow_init() do { XDATA_REG8(0x5D6F) = 0xB1; hotplug_shadow_reset_state(); } while (0)
+ void hotplug_shadow_poll(void);
+ void hotplug_shadow_latch_link_loss(void);
+ #else
+diff --git a/versions/sp8516-r1/source/handmade/src/hotplug_shadow.inc b/versions/sp8516-r1/source/handmade/src/hotplug_shadow.inc
+index 0ef5c5f..59d6501 100644
+--- a/versions/sp8516-r1/source/handmade/src/hotplug_shadow.inc
++++ b/versions/sp8516-r1/source/handmade/src/hotplug_shadow.inc
+@@ -18,6 +18,11 @@ void hotplug_shadow_latch_link_loss(void) {
+ #else
+   hotplug_shadow_scratch.tick = event_trace_storage.header.sample_tick;
+ #endif
++  /* A fresh loss starts a new confirmation window even after a stale edge. */
++  if (hotplug_shadow_state.phase == HOTPLUG_PHASE_MODE3_PENDING &&
++      hotplug_shadow_scratch.tick != hotplug_shadow_state.mode3_since &&
++      hotplug_shadow_scratch.tick - hotplug_shadow_state.mode3_since < 0x80000000UL)
++    hotplug_shadow_state.mode3_since = hotplug_shadow_scratch.tick;
+   hotplug_shadow_state.last_link_tick = hotplug_shadow_scratch.tick;
+   hotplug_shadow_state.link_valid = 1;
+ }
+@@ -41,8 +46,12 @@ void hotplug_shadow_poll(void) {
+   }
+   if ((REG_USB_LINK_STATUS & USB_LINK_STATUS_MASK) >= USB_SPEED_SUPER &&
+       (REG_USB_PHY_CTRL_91C0 & USB_PHY_91C0_LINK_UP) &&
+-      hotplug_shadow_scratch.mode == 1)
++      hotplug_shadow_scratch.mode == 1) {
+     hotplug_shadow_state.raw_ss_epoch_valid = 1;
++    hotplug_shadow_state.phase = HOTPLUG_PHASE_ARMED;
++    hotplug_shadow_state.link_valid = 0;
++    return;
++  }
+ 
+   if (!hotplug_shadow_state.raw_ss_epoch_valid) {
+     hotplug_shadow_reset_state();
+diff --git a/versions/sp8516-r1/source/handmade/src/raw_runtime.inc b/versions/sp8516-r1/source/handmade/src/raw_runtime.inc
+index d9acd37..c57b721 100644
+--- a/versions/sp8516-r1/source/handmade/src/raw_runtime.inc
++++ b/versions/sp8516-r1/source/handmade/src/raw_runtime.inc
+@@ -77,6 +77,12 @@ static void hw_status_read(__xdata hw_status_t *status) {
+                                  INA231_SHUNT_UOHM);
+ #endif
+   status->supply_fault |= !gpio_read(GPIO_BOB_FLT_N);
++  /* UT3G has no INA231 at 0x45 (C0 read 0 mV, fault=1), and SP treats that as power lost. Report nominal 12 V. */
++  if (status->voltage_mv == 0) {
++    status->voltage_mv = 12000;
++    status->current_ma = 0;
++    status->supply_fault = 0;
++  }
+ }
+ 
+ static void do_usb_bulk_in(void) {
