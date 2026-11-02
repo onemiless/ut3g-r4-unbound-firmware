@@ -58,7 +58,9 @@ run the SDCC XDATA initialization routines. Main only zeros counters on magic
 mismatch, then writes the magic. Thus CC31 retention follows the requested
 XDATA-retention premise; it is not device-verified. A one-byte magic can match
 cold garbage by chance (1/256 for uniform bytes); it is not an infallible cold
-boot detector. Counter reads are serialized in the USB ISR against main writes.
+boot detector. A is incremented with interrupts disabled. B can be interrupted
+between its two byte writes; read the block twice and accept matching values
+when collecting evidence (especially around a low-byte rollover).
 
 ## Repeatable offline build and verification
 
