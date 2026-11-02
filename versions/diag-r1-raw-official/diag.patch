@@ -1,0 +1,693 @@
+--- a/versions/sp8516-r1/source/handmade/src/main.c
++++ b/versions/sp8516-r1/source/handmade/src/main.c
+@@ -163,8 +163,7 @@
+   // flash controller — needed for the USB serial OTP read on enumeration
+   flash_init();
+ #ifdef RECOVERY_USERFW
+-  event_trace_init();
+-  hotplug_shadow_init();
++  XDATA_REG8(0x5D6F) = 0xB1;
+ #endif
+ 
+   boot_persona_t requested_persona = boot_mode_consume_cookie();
+@@ -291,20 +290,14 @@
+ 
+ #ifdef RECOVERY_RAW_ONLY
+   while (1) {
+-    sleep(1);
+-    event_trace_poll();
+-    hotplug_shadow_poll();
+-    raw_runtime_service_auto_f3();
++
+   }
+ #else
+   if (IS_USB4()) native_runtime_run();
+   else {
+ #ifdef RECOVERY_USERFW
+     while (1) {
+-      sleep(1);
+-      event_trace_poll();
+-      hotplug_shadow_poll();
+-      raw_runtime_service_auto_f3();
++
+     }
+ #else
+     while (1) { }
+--- a/versions/sp8516-r1/source/handmade/src/raw_runtime.inc
++++ b/versions/sp8516-r1/source/handmade/src/raw_runtime.inc
+@@ -1,52 +1,6 @@
+ 
+ /* RAW-only streaming state and hardware-status ABI. */
+-static uint32_t __xdata dma_dwords;
+-/* Software ownership only; 3/4 mark hardware SRAM DMA and must never be
+- * serviced by the CPU PIO bulk handlers. No retained/trace RAM is allocated. */
+-static __xdata uint8_t raw_stream_mode;
+-static __xdata uint8_t raw_f0_pending;
+-static __xdata uint8_t raw_fault_active;
+-static __xdata uint8_t raw_fault_last;
+-static __xdata uint8_t raw_fault_detail;
+-
+-static void raw_record_fault(uint8_t code, uint8_t detail) {
+-  raw_fault_active = 1;
+-  raw_fault_last = code;
+-  raw_fault_detail = detail;
+-}
+-
+-static void raw_cancel_pio(uint8_t code, uint8_t detail) {
+-  raw_record_fault(code, detail);
+-  dma_dwords = 0;
+-  raw_stream_mode = 0;
+-  /* These are documented cancellation commands, NOT bulk STALL commands.
+-   * Do not arm a partially filled IN packet; the host observes transfer
+-   * cancellation/timeout and can still read C2 or issue CLEAR_FEATURE. */
+-  REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_IN;
+-  REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_OUT;
+-}
+-
+-static void raw_reject_control(uint8_t code) {
+-  raw_record_fault(code, REG_USB_SETUP_BREQ);
+-  /* 9092 STALL belongs to EP0 only. Do not disturb an unrelated SRAM DMA. */
+-  REG_USB_DMA_TRIGGER = USB_DMA_STALL;
+-}
+-
+-#ifdef RECOVERY_USERFW
+-typedef enum {
+-  RAW_AUTO_F3_DISABLED = 0,
+-  RAW_AUTO_F3_WAIT_CONFIG = 1,
+-  RAW_AUTO_F3_PENDING = 2,
+-} raw_auto_f3_state_t;
+-_Static_assert(sizeof(raw_auto_f3_state_t) == 1, "raw auto F3 state must be one byte");
+-static __xdata raw_auto_f3_state_t raw_auto_f3_state;
+-
+-static void raw_runtime_auto_f3_arm(void) {
+-  if (raw_auto_f3_state == RAW_AUTO_F3_WAIT_CONFIG)
+-    raw_auto_f3_state = RAW_AUTO_F3_PENDING;
+-}
+-#endif
+-
++static uint32_t dma_dwords;
+ typedef struct {
+   uint16_t voltage_mv;
+   int16_t current_ma;
+@@ -77,18 +31,19 @@
+                                  INA231_SHUNT_UOHM);
+ #endif
+   status->supply_fault |= !gpio_read(GPIO_BOB_FLT_N);
++  /* UT3G has no INA231 at 0x45 (C0 read 0 mV, fault=1), and SP treats that as power lost. Report nominal 12 V. */
++  if (status->voltage_mv == 0) {
++    status->voltage_mv = 12000;
++    status->current_ma = 0;
++    status->supply_fault = 0;
++  }
+ }
+ 
+ static void do_usb_bulk_in(void) {
+   uint16_t max_dwords = is_usb2 ? (512/4) : (1024/4);
+   uint16_t chunk = (dma_dwords > max_dwords) ? max_dwords : (uint16_t)dma_dwords;
+-  uint8_t result;
+-  if (chunk == 0 || raw_stream_mode != 2) return;
+-  result = pcie_read_chunk((__xdata uint8_t *)0x8000, chunk);
+-  if (result != 0) {
+-    raw_cancel_pio(result, REG_PCIE_CPL_HDR_HI);
+-    return;
+-  }
++  pcie_read_chunk((__xdata uint8_t *)0x8000, chunk);
++  if ((REG_PCIE_STATUS & PCIE_STATUS_ERROR) || (REG_PCIE_CPL_HDR_HI & PCIE_CPL_STATUS_MASK)) chunk = dma_dwords = 0; // failed read: send 0 bytes
+   uint16_t nbytes = chunk * 4;
+   REG_USB_BULK_IN_LEN_H = nbytes >> 8;
+   REG_USB_BULK_IN_LEN_L = nbytes & 0xFF;
+@@ -109,8 +64,6 @@
+     bmReq = REG_USB_SETUP_BMREQ; bReq = REG_USB_SETUP_BREQ;
+     wValL = REG_USB_SETUP_WVAL_L; wValH = REG_USB_SETUP_WVAL_H;
+     wLen = ((uint16_t)REG_USB_SETUP_WLEN_H << 8) | REG_USB_SETUP_WLEN_L;
+-    /* A fresh setup always invalidates an unfinished F0 control payload. */
+-    raw_f0_pending = 0;
+ 
+     if (!(bmReq & USB_SETUP_TYPE_VENDOR)) {
+       uart_puts("[C ");
+@@ -132,6 +85,8 @@
+                 bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_RECIP_ENDPOINT)) &&
+                bReq == USB_REQ_GET_STATUS && wValL == 0x00 && wValH == 0x00 &&
+                wLen == 2) {
++      /* The configuration descriptors advertise a self-powered device.
++       * This firmware maintains no interface or endpoint status bits. */
+       DESC_BUF[0] = (bmReq == USB_SETUP_DIR_DEV_TO_HOST) ? 0x01 : 0x00;
+       DESC_BUF[1] = 0x00;
+       usb_send_data(2);
+@@ -140,21 +95,15 @@
+        * bmRequestType=0x02 (host-to-dev, standard, endpoint), wValue=0 (ENDPOINT_HALT),
+        * wIndex = endpoint address (0x02=OUT, 0x81=IN). */
+       uint8_t ep_addr = REG_USB_SETUP_WIDX_L;
+-      if (wValH != 0 || wLen != 0 || REG_USB_SETUP_WIDX_H != 0 ||
+-          (ep_addr != 0x02 && ep_addr != 0x81)) {
+-        raw_reject_control(0x10);
+-        return;
+-      }
+       if (ep_addr == 0x02) {
+         REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_OUT;
+       } else if (ep_addr == 0x81) {
+         REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_IN;
+       }
+       dma_dwords = 0;
+-      raw_stream_mode = 0;
+-      raw_fault_active = 0;
+       usb_send_zlp();
+     } else if (bmReq == USB_SETUP_DIR_HOST_TO_DEV && bReq == USB_REQ_SET_CONFIGURATION) {
++      /* USB reset leaves the C4xx DMA active; cycle its buffer and bridge. */
+       if (REG_NVME_CMD_STATUS_50 != 0) {
+         REG_NVME_DOORBELL |= NVME_DOORBELL_BIT0;
+         REG_USB_MSC_CFG |= USB_MSC_CFG_ENABLE;
+@@ -165,56 +114,23 @@
+         REG_PCIE_TUNNEL_CFG |= PCIE_TLP_CTRL_DMA_RESET;
+         REG_PCIE_TUNNEL_CFG &= (uint8_t)~PCIE_TLP_CTRL_DMA_RESET;
+       }
++      // enable USB bulk mode (bypass MSC)
+       REG_USB_MSC_CFG = 0x00;
++      // clearn bulk endpoints
+       REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_IN;
+       REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_OUT;
+       dma_dwords = 0;
+-      raw_stream_mode = 0;
+-      raw_fault_active = 0;
+-      /* Normal ed4 cold boot inherits 0x9006.4 set at power-on.  A recovery
+-       * bootstub epoch can clear it during DFU/USB reinitialization, which
+-       * accepts the first (phase-1) C4 completion but rejects the next
+-       * phase-0 completion.  Recreate the upstream 493a973 invariant on every
+-       * RAW configuration without touching Native/Supervisor ownership. */
+-      REG_USB_EP0_CONFIG |= USB_EP0_CONFIG_CQ_PHASE0;
+-#ifdef RECOVERY_USERFW
+-      /* Complete EP0 promptly.  The main RAW loop owns the blocking PCIe
+-       * power/train sequence so control-transfer ISR latency stays bounded. */
+-      raw_runtime_auto_f3_arm();
+-#endif
+       usb_send_zlp();
+       uart_puts("[*** SET CONFIG ***]\n");
+     } else if (bmReq == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_RECIP_INTERFACE) && bReq == USB_REQ_SET_INTERFACE) {
+       REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_IN;
+       REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_OUT;
+       dma_dwords = 0;
+-      raw_stream_mode = 0;
+-      raw_fault_active = 0;
+       usb_send_zlp();
+     } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && bReq == 0xC0) {
+       /* 0xC0 IN: hw_status_t */
+       hw_status_read((__xdata hw_status_t *)DESC_BUF);
+       usb_send_data(sizeof(hw_status_t));
+-    } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && bReq == 0xC2 && wLen == 8) {
+-      /* Read-only A3.1 fault ABI: version, active, last reason, last detail,
+-       * stream owner (0 idle/1 PIO OUT/2 PIO IN/3 DMA OUT/4 DMA IN), reserved.
+-       * Read does not clear the latch. New legal transactions/CLEAR_FEATURE
+-       * clear active only; last reason/detail survive for diagnosis. */
+-      DESC_BUF[0] = 1;
+-      DESC_BUF[1] = raw_fault_active;
+-      DESC_BUF[2] = raw_fault_last;
+-      DESC_BUF[3] = raw_fault_detail;
+-      DESC_BUF[4] = raw_stream_mode;
+-      DESC_BUF[5] = 0;
+-      DESC_BUF[6] = 0;
+-      DESC_BUF[7] = 0;
+-      usb_send_data(8);
+-#ifdef RECOVERY_USERFW
+-    } else if (bmReq == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) &&
+-               bReq == 0xC1 && wLen == 0) {
+-      event_trace_record(EVENT_TRACE_EVENT_HOST_MARKER, wValL);
+-      usb_send_zlp();
+-#endif
+     } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && bReq == 0xE4) {
+       /* Vendor read XDATA via control.  wValue=addr, wLength=size.
+        * wIndex high byte selects bank (0=normal, 1=PHY/switch via DPX). */
+@@ -251,16 +167,6 @@
+       uint8_t slot_sel = REG_USB_SETUP_WIDX_L;
+       uint8_t num_slots = REG_USB_SETUP_WIDX_H;
+       if (num_slots == 0) num_slots = 1;
+-      /* SRAM is 512 KiB: 32 slots of 16 KiB, 32 sectors per slot.
+-       * Use subtraction after validating slot_sel so uint8_t cannot wrap. */
+-      if (wLen != 0 || slot_sel >= 32 || num_slots > (32 - slot_sel) ||
+-          sectors == 0 || sectors > ((uint16_t)num_slots << 5)) {
+-        raw_reject_control(0x11);
+-        return;
+-      }
+-      dma_dwords = 0;
+-      raw_stream_mode = bulk_in ? 4 : 3;
+-      raw_fault_active = 0;
+       /* DMA_INIT sequence for SRAM DMA */
+       REG_NVME_DOORBELL       = 0x0;
+       REG_NVME_SECTOR_SIZE_HI = 0x02;
+@@ -289,12 +195,6 @@
+       *   DATA_OUT: 12 bytes = addr_lo[4 LE] + addr_hi[4 LE] + value[4 LE] */
+       /* Don't configure yet — wait for DATA_OUT phase.
+        * SETUP params (wValue/wIndex) are readable from registers in DATA_OUT. */
+-      if (wLen != 12 || REG_USB_SETUP_WIDX_H != 0 ||
+-          (REG_USB_SETUP_WIDX_L & 0x03) == 3) {
+-        raw_reject_control(0x10);
+-        return;
+-      }
+-      raw_f0_pending = 1;
+     } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && bReq == 0xF0) {
+       /* 0xF0 IN: read TLP completion (mode=0 only). Returns 8 bytes. */
+       uint8_t ret_status = 0xFF;
+@@ -334,8 +234,9 @@
+     REG_USB_CTRL_PHASE = USB_CTRL_PHASE_STAT_OUT;
+   } else if (phase & USB_CTRL_PHASE_DATA_IN || phase & USB_CTRL_PHASE_STAT_IN) {
+     // USB_CTRL_PHASE_DATA_IN on USB 2.0, USB_CTRL_PHASE_STAT_IN on USB 3.0
++    if (phase & USB_CTRL_PHASE_STAT_IN) REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
+     if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) &&
+-        REG_USB_SETUP_BREQ == 0xF0 && raw_f0_pending) {
++        REG_USB_SETUP_BREQ == 0xF0) {
+       /* 0xF0 DATA_OUT: 12 bytes at DESC_BUF (0x9E00).
+        *   [0-3]  address low (LE), [4-7] address high (LE), [8-11] value (LE)
+        * Read SETUP params now and configure everything atomically. */
+@@ -343,22 +244,9 @@
+       uint8_t byte_en  = REG_USB_SETUP_WVAL_H;
+       uint8_t widx_l   = REG_USB_SETUP_WIDX_L;
+       uint8_t mode  = widx_l & 0x03;
+-      raw_f0_pending = 0;
+-      /* Reject an empty PIO stream before changing any prior ownership or
+-       * registers, including an unrelated hardware F2 transfer. */
+-      if (mode != 0 && !(DESC_BUF[8] | DESC_BUF[9] | DESC_BUF[10] | DESC_BUF[11])) {
+-        raw_reject_control(0x12);
+-        REG_USB_CTRL_PHASE = USB_CTRL_PHASE_DATA_IN | USB_CTRL_PHASE_STAT_IN;
+-        return;
+-      }
+-      /* Validate the pending F0 payload before acknowledging USB3 status.
+-       * Otherwise an empty stream can already have succeeded on the host
+-       * before the later EP0 STALL command is issued. */
+-      if (phase & USB_CTRL_PHASE_STAT_IN) REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
+ 
+       /* Reset any in-flight streaming transfer so stale ISRs are no-ops. */
+       dma_dwords = 0;
+-      raw_fault_active = 0;
+ 
+       /* Configure PCIe TLP engine */
+       REG_PCIE_FMT_TYPE   = fmt_type;
+@@ -388,7 +276,6 @@
+         /* Streaming: read dword count from value field (LE), ADDR regs already set above */
+         dma_dwords = ((uint32_t)DESC_BUF[11] << 24) | ((uint32_t)DESC_BUF[10] << 16) |
+                      ((uint32_t)DESC_BUF[9] << 8) | DESC_BUF[8];
+-        raw_stream_mode = mode;
+         if (dma_dwords > 0) {
+           if (mode == 1) {
+             // host to device, we arm the OUT endpoint
+@@ -401,9 +288,6 @@
+         }
+       }
+       usb_send_zlp();
+-    } else if (phase & USB_CTRL_PHASE_STAT_IN) {
+-      /* Preserve the original status handling for every non-pending-F0 path. */
+-      REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
+     }
+     REG_USB_CTRL_PHASE = USB_CTRL_PHASE_DATA_IN | USB_CTRL_PHASE_STAT_IN;
+   } else if (phase & USB_CTRL_PHASE_DATA_OUT) {
+@@ -426,144 +310,105 @@
+   uart_puts("]\n");*/
+   if (bulk_cfg1 & USB_EP_CFG1_BULK_OUT_COMPLETE) {
+     REG_USB_EP_CFG1 = USB_EP_CFG1_BULK_OUT_COMPLETE;
+-    uint16_t byte_count = ((uint16_t)REG_USB_BULK_OUT_BC_H << 8) | REG_USB_BULK_OUT_BC_L;
+-    uint16_t dword_count = byte_count >> 2;
+-    /* Hardware SRAM DMA has its own completion path, not CPU PIO. */
+-    if (raw_stream_mode >= 3) return;
+-    /* Bound the CPU's landing-buffer read by its documented 4 KiB window.
+-     * A completion may aggregate packets: USB wMaxPacketSize does not define
+-     * the byte count delivered by this hardware completion interrupt. */
+-    if (raw_stream_mode != 1 || byte_count == 0 || (byte_count & 3) ||
+-        byte_count > FLASH_BUFFER_SIZE || dma_dwords < dword_count) {
+-      raw_cancel_pio(0x12, (uint8_t)byte_count);
+-      return;
++    uint16_t dword_count = (((uint16_t)REG_USB_BULK_OUT_BC_H << 8) | REG_USB_BULK_OUT_BC_L) >> 2;
++    if (dma_dwords >= dword_count) {
++      pcie_write_chunk((__xdata uint8_t *)0x7000, dword_count);
++      dma_dwords -= dword_count;
++      if (dma_dwords > 0) REG_USB_EP_CFG2 = USB_EP_CFG2_ARM_OUT; // re-arm OUT
+     }
+-    pcie_write_chunk((__xdata uint8_t *)0x7000, dword_count);
+-    dma_dwords -= dword_count;
+-    if (dma_dwords > 0) REG_USB_EP_CFG2 = USB_EP_CFG2_ARM_OUT; // re-arm OUT
+   } else if (bulk_cfg1 & USB_EP_CFG1_BULK_IN_COMPLETE) {
+     REG_USB_EP_CFG1 = USB_EP_CFG1_BULK_IN_COMPLETE;
+-    if (raw_stream_mode == 2 && dma_dwords > 0) do_usb_bulk_in();
++    if (dma_dwords > 0) do_usb_bulk_in();
+     return;
+   }
+ }
+ 
+-#ifdef RECOVERY_USERFW
+-static void raw_runtime_prepare_pcie(void) {
+-  REG_PCIE_TLP_CTRL = 0x01;
+-  REG_PCIE_TLP_LENGTH = 0x20;
+-  pcie_apply_x2_rxphy_tuning();
+-}
+-#endif
+-
+ void raw_runtime_pcie_power_off(void) {
+-  event_trace_record(EVENT_TRACE_EVENT_F3_OFF, REG_USB_PERIPH_STATUS);
++  /* Hold the downstream device in reset before removing its rails. */
+   REG_PCIE_PERST_CTRL = PCIE_PERST_ASSERT;
+   REG_TUNNEL_LINK_STATE = 0x00;
+   REG_PHY_TIMER_CTRL_E764 = 0x00;
+   REG_PCIE_LANE_CTRL_C659 &= (uint8_t)~0x01;
+   REG_HDDPC_CTRL &= (uint8_t)~0x20;
+-  led_set_rgb(false, false, true);
++  led_set_rgb(false, false, true);  // blue = PCIe powered down
+ }
+ 
+ /* Preserve the ed4e39b7 RAW link-training sequence exactly.  In particular,
+  * do not use the USB4 branch's PIPE helpers or RXPHY lane-commit writes here. */
+ void raw_runtime_pcie_power_on(void) {
+-  event_trace_record(EVENT_TRACE_EVENT_F3_ON_REQUEST, REG_USB_PERIPH_STATUS);
+-#ifdef RECOVERY_USERFW
+-  /* A bootstub handoff is not a cold hardware epoch. Do not touch PCIe until
+-   * unchanged tinygrad explicitly requests F3; then canonicalize the whole
+-   * RAW link sequence before applying power. */
+-  raw_runtime_prepare_pcie();
+-  raw_runtime_pcie_power_off();
+-#endif
+-  REG_PCIE_PERST_CTRL = PCIE_PERST_ASSERT;
+-  REG_TUNNEL_CTRL_B403 = 0x01;
+-  REG_TUNNEL_LINK_STATE &= (uint8_t)~0x01;
+-  DPX = 0x01;
+-  REG_PHY_TLP_ROUTING |= PHY_TLP_ROUTING_ENABLE;
+-  DPX = 0x00;
+-  REG_HDDPC_CTRL |= 0x20;
+-  sleep(100);
+-  REG_CPU_CTRL_CA81 = 0x0E;
++  REG_PCIE_PERST_CTRL  = PCIE_PERST_ASSERT;    // assert PERST#
++  REG_TUNNEL_CTRL_B403 = 0x01;                 // cap advertised speed at Gen3 (intended)
++  REG_TUNNEL_LINK_STATE &= (uint8_t)~0x01;     // clear tunnel link state (stock keeps bit 2)
++  DPX = 0x01; REG_PHY_TLP_ROUTING |= PHY_TLP_ROUTING_ENABLE; DPX = 0x00;
++  /* No rxphy lane commits (0x78AF-0x7BAF): they latch the lane config and
++   * break training on this board. */
++  REG_HDDPC_CTRL |= 0x20;                      // enable 3.3V
++  sleep(100);                                  // power settle: the slot device is not
++                                               // ready to answer Detect for ~20-50ms
++  REG_CPU_CTRL_CA81 = 0x0E;                    // clear bit 0, required for training
+   REG_CPU_MODE_NEXT = 0x21;
++  /* x2 link: disable lanes 2,3 (B431 is a lane-disable mask, bits 3..0 =
++   * lanes 3..0).  Gen3 x2 measures ~1.66 GB/s, the same as Gen3 x4 — the
++   * ASM completer caps ~1.68 GB/s either way — with better signal margin. */
+   REG_TUNNEL_LINK_STATUS = PCIE_LINK_WIDTH_x2;
++  /* Start link training. 0x1C keeps the training engine retrying until the
++   * downstream device answers (hardware clears bit 4 if it gives up).  The
++   * stock E764 sequence ending at 0x19 is single-shot: it aborts when the
++   * device is still booting and the link never comes up. */
+   REG_PHY_TIMER_CTRL_E764 = 0x1C;
++  /* Lane enable. Order-critical: must be written AFTER the E764 training
++   * start, never before it, otherwise the LTSSM wedges in Config (0x4C). */
+   REG_PCIE_LANE_CTRL_C659 |= 0x01;
+-  REG_PCIE_TUNNEL_CFG |= PCIE_TLP_CTRL_TUNNEL;
+-  REG_PCIE_PERST_CTRL = 0x00;
++  REG_PCIE_TUNNEL_CFG |= PCIE_TLP_CTRL_TUNNEL; // fix late issue in RDNA3
++  REG_PCIE_PERST_CTRL = 0x00;                  // deassert PERST#
+ 
+-  {
+-    uint8_t stable_samples = 0;
+-    uint8_t attempts;
+-    for (attempts = 0; attempts < 20 && stable_samples < 3; attempts++) {
+-      uint8_t ltssm_state = REG_PCIE_LTSSM_STATE;
+-      DPX = 0x01;
+-      {
+-        uint8_t link_info = REG_PHY_PCIE_LINK_INFO;
+-        DPX = 0x00;
+-        uart_puts("[RAW PCIe "); uart_puthex(ltssm_state);
+-        uart_puts(" Gen"); uart_puthex(link_info & 0x0F);
+-        uart_puts(" x"); uart_puthex((link_info >> 4) & 0x0F);
+-        uart_puts("]\n");
+-      }
+-      if (ltssm_state == 0x78) stable_samples++;
+-      else stable_samples = 0;
+-      sleep(100);
++  // wait for stable link, bounded so we don't block forever when nothing is attached
++  uint8_t stable_samples = 0;
++  uint8_t attempts;
++  for (attempts = 0; attempts < 20 && stable_samples < 3; attempts++) {
++    uint8_t ltssm_state = REG_PCIE_LTSSM_STATE;
++    DPX = 0x01;
++    uint8_t link_info = REG_PHY_PCIE_LINK_INFO;
++    DPX = 0x00;
++    uart_puts("[PCIe ");
++    uart_puthex(ltssm_state);
++    uart_puts((REG_SYS_CTRL_E765 & SYS_CTRL_E765_PCIE_LINK_UP) ? "  UP " : " down");
++    uart_puts(" Gen");
++    uart_puthex(link_info & 0x0F);
++    uart_puts(" x");
++    uart_puthex((link_info >> 4) & 0x0F);
++    if (ltssm_state == 0x78) uart_puts(" CONNECTED");
++    uart_puts("]\n");
++    if (ltssm_state == 0x78) {
++      stable_samples++;
++    } else {
++      stable_samples = 0;
+     }
+-    if (stable_samples >= 3)
+-      event_trace_record(EVENT_TRACE_EVENT_F3_ON_L0, REG_USB_PERIPH_STATUS);
+-    else
+-      event_trace_record(EVENT_TRACE_EVENT_F3_ON_FAULT, REG_USB_PERIPH_STATUS);
+-    led_set_rgb(stable_samples < 3, stable_samples >= 3, false);
++    sleep(100);
+   }
+-}
++  if (stable_samples < 3) uart_puts("[PCIe timeout]\n");
+ 
+-#ifdef RECOVERY_USERFW
+-void raw_runtime_service_auto_f3(void) {
+-  if (raw_auto_f3_state != RAW_AUTO_F3_PENDING) return;
+-  /* Disable before the synchronous power/train call so a later setup packet
+-   * cannot schedule a duplicate attempt in this attachment epoch.  Success
+-   * and failure are already recorded by raw_runtime_pcie_power_on(). */
+-  raw_auto_f3_state = RAW_AUTO_F3_DISABLED;
+-  raw_runtime_pcie_power_on();
++  // green = PCIe link up, red = link down
++  bool link_up = (stable_samples >= 3);
++  led_set_rgb(!link_up, link_up, false);
+ }
+-#endif
+ 
+ void raw_runtime_start(void) {
+   event_trace_record(EVENT_TRACE_EVENT_RAW_START, REG_USB_PERIPH_STATUS);
+   is_usb2 = 0;
+   dma_dwords = 0;
+-  raw_stream_mode = 0;
+-  raw_f0_pending = 0;
+-  raw_fault_active = 0;
+-  raw_fault_last = 0;
+-  raw_fault_detail = 0;
+-#ifdef RECOVERY_USERFW
+-  raw_auto_f3_state = RAW_AUTO_F3_WAIT_CONFIG;
+-#endif
+-#ifndef RECOVERY_USERFW
+   gpio_set(GPIO_BOB_FLT_N, GPIO_INPUT);
+-#endif
+   usb_phy_tune();
+-#ifndef RECOVERY_USERFW
+   REG_PCIE_TLP_CTRL = 0x01;
+   REG_PCIE_TLP_LENGTH = 0x20;
+   pcie_apply_x2_rxphy_tuning();
+   raw_runtime_pcie_power_off();
+   raw_runtime_pcie_power_on();
+-#endif
+   usb_init_controller(0);
+ }
+ 
+ void raw_runtime_quiesce(void) {
+   dma_dwords = 0;
+-  raw_stream_mode = 0;
+-  raw_f0_pending = 0;
+-  raw_fault_active = 0;
+-#ifdef RECOVERY_USERFW
+-  raw_auto_f3_state = RAW_AUTO_F3_DISABLED;
+-#endif
+   REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_IN;
+   REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_OUT;
+   REG_USB_MSC_CFG = 0;
+@@ -600,13 +445,13 @@
+     REG_USB_EP_READY = ep;
+   } else if (periph_status & USB_PERIPH_LINK_EVENT) {
+     event_trace_record(EVENT_TRACE_EVENT_USB_LINK, periph_status);
+-    hotplug_shadow_latch_link_loss();
++
+     if (REG_BUF_CFG_9302 & 0x04) REG_BUF_CFG_9302 = 0x04;
+     {
+       uint8_t ep = REG_BUF_CFG_9300;
+       if (ep & BUF_CFG_9300_SS_FAIL) {
+         event_trace_record(EVENT_TRACE_EVENT_USB_SS_FAIL, periph_status);
+-        hotplug_shadow_latch_link_loss();
++
+         event_trace_record(EVENT_TRACE_EVENT_USB2_FALLBACK_PRE, periph_status);
+         uart_puts("[USB2 fallback]\n");
+         is_usb2 = 1;
+--- a/versions/sp8516-r1/source/handmade/src/event_trace.h
++++ b/versions/sp8516-r1/source/handmade/src/event_trace.h
+@@ -117,19 +117,12 @@
+ 
+ extern volatile __xdata __at(EVENT_TRACE_COMMAND_ADDRESS)
+   event_trace_command_t event_trace_command;
+-#define event_trace_record(event_value, periph_value) do { \
+-  event_trace_command.event = (uint8_t)(event_value); \
+-  event_trace_command.usb_periph = (uint8_t)(periph_value); \
+-  event_trace_command.reset_reason = (uint8_t)boot_mode_last_reason(); \
+-  event_trace_record_pending(); \
+-} while (0)
++#define event_trace_record(event_value, periph_value) do { } while (0)
+ 
+ #else
+ 
+ #define event_trace_init() do { } while (0)
+-#define event_trace_record(event_value, periph_value) do { \
+-  (void)(event_value); (void)(periph_value); \
+-} while (0)
++#define event_trace_record(event_value, periph_value) do { } while (0)
+ #define event_trace_record_reset(reason) do { (void)(reason); } while (0)
+ #define event_trace_poll() do { } while (0)
+ #endif /* RECOVERY_USERFW && !RECOVERY_DUAL_PERSONA */
+--- a/versions/sp8516-r1/source/handmade/src/usb.h
++++ b/versions/sp8516-r1/source/handmade/src/usb.h
+@@ -91,8 +91,8 @@
+   0x07, 0x05, 0x81, 0x02, U16_LE(1024), 0x00,
+   0x06, 0x30, 0x0F, 0x00, U16_LE(0x0000),    /* SS Companion: bMaxBurst=15 */
+   0x07, 0x05, 0x02, 0x02, U16_LE(1024), 0x00,
+-  /* Bound one OUT burst to the CPU's 4 KiB landing buffer. */
+-  0x06, 0x30, 0x03, 0x00, U16_LE(0x0000),
++  /* Official RAW OUT burst. */
++  0x06, 0x30, 0x0F, 0x00, U16_LE(0x0000),
+   /* Alt 1: UAS — 4 bulk EPs + SS companions + pipe usage */
+   0x09, 0x04, 0x00, 0x01, 0x04, 0xFF, 0xFF, 0xFF, 0x00,
+   0x07, 0x05, 0x81, 0x02, U16_LE(1024), 0x00,           /* EP1 IN  Status */
+--- a/versions/sp8516-r1/source/handmade/src/pcie_pio.h
++++ b/versions/sp8516-r1/source/handmade/src/pcie_pio.h
+@@ -29,34 +29,14 @@
+  * Triggers next TLP before storing data to overlap PCIe latency.
+  *
+  * dst in DPTR (dpl/dph), cnt in _pcie_read_chunk_PARM_2 (2 bytes). */
+-/* Result: 0 success, 1 engine error, 2 unsuccessful completion, 3 poll limit.
+- * 65536 status reads per dword is a finite instruction budget, NOT a calibrated
+- * wall-clock timeout. r2/r3 are free until the successful data snapshot.
+- * SDCC does not caller-save R0..R7 for a __naked callee. Preserve every
+- * working register on all exits: do_usb_bulk_in keeps chunk in R6/R7.
+- * Current RAW callers/ISRs use bank zero; DPL alone carries the result. */
+-static uint8_t pcie_read_chunk(__xdata uint8_t *dst, uint16_t cnt) __naked {
++static void pcie_read_chunk(__xdata uint8_t *dst, uint16_t cnt) {
+   (void)dst; (void)cnt;
+   __asm
+-    push  ar0
+-    push  ar1
+-    push  ar2
+-    push  ar3
+-    push  ar4
+-    push  ar5
+-    push  ar6
+-    push  ar7
+     mov   r6, dpl
+     mov   r7, dph
+     mov   r4, (_pcie_read_chunk_PARM_2)
+     mov   r5, (_pcie_read_chunk_PARM_2 + 1)
+-    mov   a, r4
+-    orl   a, r5
+-    jnz   _pcie_rd_start
+-    mov   dpl, #0
+-    ljmp  _pcie_rd_return
+ 
+-  _pcie_rd_start:
+     ; trigger first TLP
+     mov   dptr, #0xB296
+     mov   a, #0x07
+@@ -66,28 +46,11 @@
+     movx  @dptr, a
+ 
+   _pcie_rd_loop:
+-    mov   r2, #0
+-    mov   r3, #0
+   _pcie_rd_poll:
+     mov   dptr, #0xB296
+     movx  a, @dptr
+-    jb    acc.0, _pcie_rd_error
+-    jb    acc.1, _pcie_rd_complete
+-    djnz  r2, _pcie_rd_poll
+-    djnz  r3, _pcie_rd_poll
+-    mov   dpl, #3
+-    ljmp  _pcie_rd_return
+-  _pcie_rd_error:
+-    mov   dpl, #1
+-    ljmp  _pcie_rd_return
+-  _pcie_rd_complete:
+-    mov   dptr, #0xB22A
+-    movx  a, @dptr
+-    anl   a, #0xE0
+-    jz    _pcie_rd_data
+-    mov   dpl, #2
+-    ljmp  _pcie_rd_return
+-  _pcie_rd_data:
++    anl   a, #0x03
++    jz    _pcie_rd_poll
+ 
+     ; read all 4 DATA regs (B223 down to B220)
+     mov   dptr, #0xB223
+@@ -188,17 +151,6 @@
+     ljmp  _pcie_rd_loop
+ 
+   _pcie_rd_done:
+-    mov   dpl, #0
+-  _pcie_rd_return:
+-    pop   ar7
+-    pop   ar6
+-    pop   ar5
+-    pop   ar4
+-    pop   ar3
+-    pop   ar2
+-    pop   ar1
+-    pop   ar0
+-    ret
+   __endasm;
+ }
+ 
+@@ -212,10 +164,6 @@
+     mov   r7, dph
+     mov   r4, (_pcie_write_chunk_PARM_2)
+     mov   r5, (_pcie_write_chunk_PARM_2 + 1)
+-    mov   a, r4
+-    orl   a, r5
+-    jnz   _pcie_wr_loop
+-    ret
+ 
+   _pcie_wr_loop:
+     ; read 4 bytes from src
+--- a/versions/sp8516-r1/source/handmade/src/hotplug_shadow.h
++++ b/versions/sp8516-r1/source/handmade/src/hotplug_shadow.h
+@@ -53,7 +53,10 @@
+ 
+ #ifdef RECOVERY_USERFW
+ static void hotplug_shadow_reset_state(void);
+-#define hotplug_shadow_init() hotplug_shadow_reset_state()
++/* 0x5D6F is the last byte of the reserved scratch/state gap. */
++_Static_assert(HOTPLUG_SHADOW_SCRATCH_ADDRESS + sizeof(hotplug_shadow_scratch_t) <= 0x5D6Fu &&
++               0x5D6Fu < HOTPLUG_SHADOW_STATE_ADDRESS, "boot marker overlaps hotplug state");
++#define hotplug_shadow_init() do { XDATA_REG8(0x5D6F) = 0xB1; hotplug_shadow_reset_state(); } while (0)
+ void hotplug_shadow_poll(void);
+ void hotplug_shadow_latch_link_loss(void);
+ #else
+--- a/versions/sp8516-r1/source/handmade/src/hotplug_shadow.inc
++++ b/versions/sp8516-r1/source/handmade/src/hotplug_shadow.inc
+@@ -18,6 +18,11 @@
+ #else
+   hotplug_shadow_scratch.tick = event_trace_storage.header.sample_tick;
+ #endif
++  /* A fresh loss starts a new confirmation window even after a stale edge. */
++  if (hotplug_shadow_state.phase == HOTPLUG_PHASE_MODE3_PENDING &&
++      hotplug_shadow_scratch.tick != hotplug_shadow_state.mode3_since &&
++      hotplug_shadow_scratch.tick - hotplug_shadow_state.mode3_since < 0x80000000UL)
++    hotplug_shadow_state.mode3_since = hotplug_shadow_scratch.tick;
+   hotplug_shadow_state.last_link_tick = hotplug_shadow_scratch.tick;
+   hotplug_shadow_state.link_valid = 1;
+ }
+@@ -41,8 +46,12 @@
+   }
+   if ((REG_USB_LINK_STATUS & USB_LINK_STATUS_MASK) >= USB_SPEED_SUPER &&
+       (REG_USB_PHY_CTRL_91C0 & USB_PHY_91C0_LINK_UP) &&
+-      hotplug_shadow_scratch.mode == 1)
++      hotplug_shadow_scratch.mode == 1) {
+     hotplug_shadow_state.raw_ss_epoch_valid = 1;
++    hotplug_shadow_state.phase = HOTPLUG_PHASE_ARMED;
++    hotplug_shadow_state.link_valid = 0;
++    return;
++  }
+ 
+   if (!hotplug_shadow_state.raw_ss_epoch_valid) {
+     hotplug_shadow_reset_state();
