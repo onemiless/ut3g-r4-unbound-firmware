@@ -2,11 +2,11 @@
   "wrapper": "PASS (actual flash.py validate_image)",
   "product": "custom 8516b768-CLEAN",
   "artifact": {
-    "size": 9546,
-    "body_size": 9536,
-    "sha256": "2a918d03c25a35a579796d54a57235e24f4296902d89f252988a1a2b85705c8e"
+    "size": 9551,
+    "body_size": 9541,
+    "sha256": "c258eb5b3471911d561d10743aa31d80781b1cc46ec3951518c121a862cc2f2a"
   },
-  "patch_sha256": "796a9e9ae8f74e3dbf8a5314087d113784614ab7fabe99fc23f28f85c20c8dd9",
+  "patch_sha256": "2b3de9c6e394d2b4ee68c8f70d8dc60c4de52978d3c0499d418b74a1d9d90117",
   "preserved_symbolic_assembly_sha256": {
     "do_usb_bulk_in": "532cab5abcc5a431395a444f9c26653d5eaf8627dbcff74022adfadcf7cbf080",
     "handle_usb_bulk_data": "10e0adf562a4a73ec533b195b158a577135ea8e31fd89ecb9f483f3f7424c434",
@@ -44,7 +44,7 @@
     "actual_flash_py_validate_image_exit": 0,
     "source_and_symbolic_assembly_comparison_exit": 0,
     "c_polling_replay_exit": 0,
-    "c_polling_replay_cases": 12
+    "c_polling_replay_cases": 13
   },
   "limitations": [
     "Offline only: CC31 persistence/re-enumeration and physical hotplug unverified.",
@@ -65,6 +65,8 @@
     "- Cold magic mismatch initializes counters; warm startup preserves them; reset counter increment precedes CC31.",
     "- Startup/linker/register/buffer accesses must not clear or overlap absolute counter storage.",
     "- Data source and symbolic assembly must remain identical; clean rebuild and wrapper/product checks must pass.",
-    "- Hardware persistence, true timing, re-enumeration and spontaneous-loss cause remain unverified offline."
-  ]
+    "- Hardware persistence, true timing, re-enumeration and spontaneous-loss cause remain unverified offline.",
+    "- Stable mode 1 LINK_EVENT, followed two ticks later by mode 3 held 70 ms, must reset after 65 elapsed mode-3 ticks."
+  ],
+  "fix_round1": "Clear link_valid only on transition into mode 1 using prev_mode; stable mode-1 LINK_EVENT survives until the subsequent mode-3 edge. Regression failed before fix and passes after."
 }

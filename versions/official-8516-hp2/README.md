@@ -6,8 +6,8 @@ Parent is official-8516-hp at firmware repo base
 `dbdfab9e1502b8eb6359b8cf843947cf7f58f702`.
 No device was accessed. Device phase requires coordinator `GO DEVICE`.
 
-Wrapped BIN: **9546 bytes**, SHA-256
-`2a918d03c25a35a579796d54a57235e24f4296902d89f252988a1a2b85705c8e`.
+Wrapped BIN: **9551 bytes**, SHA-256
+`c258eb5b3471911d561d10743aa31d80781b1cc46ec3951518c121a862cc2f2a`.
 Product remains exactly `custom 8516b768-CLEAN`.
 
 ## Changes relative to hp
@@ -15,7 +15,9 @@ Product remains exactly `custom 8516b768-CLEAN`.
 The ISR LINK_EVENT branch sets one volatile bit. Main consumes/clears it with
 interrupts disabled and stamps a main-owned uint16 millisecond-loop counter.
 This avoids torn reads and does not extend the ISR with multi-byte arithmetic.
-Mode 1 arms SS detection and clears the old link latch. Other modes break dwell.
+Mode 1 arms SS detection; only a transition from non-1 into mode 1 clears the
+old link latch. A LINK_EVENT during stable mode 1 survives until mode 3 arrives.
+Other modes break dwell.
 
 Mode 3 must persist for **65 elapsed sleep(1) ticks** (66 samples, one tick
 stricter than hp), and a LINK_EVENT stamp must be within **+/-128 ticks** of its
@@ -90,7 +92,7 @@ not a claim of identical whole-image bytes or measured runtime throughput.
 
 Repeatable artifacts in workspace `task/T-20261102-04`,
 `reports/T-20261102-04/`: build/rebuild logs, linker map/mem, verification.json,
-verify.py, replay.py with 12 C polling-loop cases, replay.log, failure cases
+verify.py, replay.py with 13 C polling-loop cases, replay.log, failure cases
 written before implementation, and hp-to-hp2.patch. The replay compiles the
 actual delivered polling loop with scripted MMIO/timer inputs; it is host-only,
 not an 8051/interrupt/hardware emulator. Run `python3 replay.py path/to/main.c`.
@@ -100,3 +102,7 @@ This stricter heuristic does not establish the cause of earlier spontaneous
 losses or prove real unplug. True wall timing includes ISR/loop overhead.
 Phase 2 must verify counters across CC31, physical detach/re-enumeration and
 idle/load stability; no flash, USB access or device tests occurred in Phase 1.
+
+Round 1 regression: LINK_EVENT on tick 2 while mode 1 remains active, mode 3
+from tick 4 for 70 ms, resets on tick 69 (65 elapsed mode-3 ticks). This failed
+before the prev_mode fix. Existing recovery/re-arm and all boundary cases pass.

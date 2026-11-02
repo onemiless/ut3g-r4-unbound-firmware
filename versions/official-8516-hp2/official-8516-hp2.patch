@@ -1,5 +1,5 @@
 diff --git a/handmade/src/main.c b/handmade/src/main.c
-index 6cd218f..3690601 100644
+index 6cd218f..b3afdc0 100644
 --- a/handmade/src/main.c
 +++ b/handmade/src/main.c
 @@ -39,6 +39,13 @@ static void sleep(uint16_t milliseconds) {
@@ -51,7 +51,7 @@ index 6cd218f..3690601 100644
  }
  
  void main(void) {
-+  uint8_t detached_ticks = 0;
++  uint8_t detached_ticks = 0, prev_mode = 0;
 +  uint8_t link_valid = 0, rejected = 0;
 +  uint16_t current_ms = 0, mode3_start = 0, link_loss_ms = 0;
 +  ss_seen = 0;
@@ -64,7 +64,7 @@ index 6cd218f..3690601 100644
    // without this, UART has parity
    REG_UART_LCR &= ~LCR_PARITY_MASK;
  
-@@ -521,7 +545,44 @@ void main(void) {
+@@ -521,7 +545,45 @@ void main(void) {
    ina231_init();
  
    while (1) {
@@ -81,8 +81,9 @@ index 6cd218f..3690601 100644
 +    uint8_t mode = (REG_PHY_MODE_E302 >> 4) & 3;
 +    if (mode == 1) {
 +      ss_seen = 1;
-+      link_valid = 0;
++      if (prev_mode != 1) link_valid = 0;
 +    }
++    prev_mode = mode;
 +    IE |= IE_EA;
 +    // Expire before a 16-bit clock wrap can make an old event look recent.
 +    if ((uint16_t)(current_ms - link_loss_ms) > 256) link_valid = 0;
