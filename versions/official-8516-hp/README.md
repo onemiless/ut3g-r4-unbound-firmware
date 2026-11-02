@@ -1,7 +1,19 @@
 # Official 8516 + hotplug + UT3G C0 12 V
 
-T-20261102-02 round 1: **PHASE1_DONE, offline candidate only**. No device was
-contacted or flashed. Phase 2 requires `GO DEVICE T-20261102-02`.
+T-20261102-02: Phase 1 complete; **Phase 2 BLOCKED during baseline flashing**.
+After GO DEVICE, the existing R1-12V-HP dock was initially at 5000 Mbps. One
+10-second VBUS cycle returned it at 12 Mbps. Official flash.py --force then
+reported 6 unstable SPI reads and 206 page verification failures while trying
+to install the local unmodified baseline. Programming reached sectors 0x00000
+and 0x01000; no final full-image verification completed. The flasher was killed
+to stop repeated erase/program attempts. The candidate below was never flashed.
+
+Final observed state: USB 12 Mbps, product custom 8516b768-CLEAN, LTSSM 0x78,
+R1-HP marker B1, C0 e02e000000; manager stopped, VBUS enabled. SPI contents are
+partially programmed and not verified complete. No reset or power cycle was
+performed after stopping the failed flash. Coordinator-directed recovery is
+needed before activation or bench testing. Evidence is in the workspace branch
+task/T-20261102-02, reports/T-20261102-02/device/.
 
 Upstream: `tinygrad/asm2464pd-firmware` commit
 `8516b7687318c087cb1c0493b2af4923691a4511`, directory `handmade/`.
@@ -106,7 +118,7 @@ Linked machine-code addresses can move; this is not a claim that linked data-pat
 bytes match the differently built official reference or that FPS is measured.
 
 Failure cases were listed before implementation (recorded in manifest.json).
-Build/packaging/static preservation checks passed. Physical detach, reset,
+Build/packaging/static preservation checks passed. Candidate physical detach, reset,
 USB2-only host, INA failure behavior, GPU init/copy, LTSSM, 5 Gbps, 180-second
 big-model performance and reconnect under load remain untested. Phase 2 must
 provide that hardware evidence. No PD/USB4 or host reconnect code was added.
