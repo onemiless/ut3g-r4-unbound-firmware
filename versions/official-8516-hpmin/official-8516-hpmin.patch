@@ -1,0 +1,58 @@
+diff --git a/handmade/src/main.c b/handmade/src/main.c
+index 6cd218f..e50bc2a 100644
+--- a/handmade/src/main.c
++++ b/handmade/src/main.c
+@@ -39,6 +39,7 @@ static void sleep(uint16_t milliseconds) {
+ }
+ 
+ static uint8_t is_usb2;
++static uint8_t ss_seen;  // SuperSpeed enumerated once; later SS_FAIL means unplug, not a USB2-only host
+ 
+ /* Streaming PCIe state — configured via 0xF0 control message */
+ static uint32_t dma_dwords;    /* total dwords remaining for streaming transfer */
+@@ -56,12 +57,18 @@ typedef struct {
+ 
+ static void hw_status_read(__xdata hw_status_t *s) {
+   uint16_t shunt_raw = 0, bus_raw = 0;
+-  (void)ina231_read_u16(INA231_REG_SHUNT, &shunt_raw);
+-  (void)ina231_read_u16(INA231_REG_BUS, &bus_raw);
++  uint8_t ina_ok = ina231_read_u16(INA231_REG_SHUNT, &shunt_raw);
++  ina_ok &= ina231_read_u16(INA231_REG_BUS, &bus_raw);
+   s->voltage_mv = (uint16_t)(((uint32_t)bus_raw * 125) / 100);               /* 1.25 mV/LSB */
+   s->current_ma = (int16_t)(((int32_t)(int16_t)shunt_raw * 2500)             /* shunt uV × 1000 */
+                             / INA231_SHUNT_UOHM);                            /* / R (uOhm) = mA */
+   s->bob_flt = gpio_read(GPIO_BOB_FLT_N) ? false : true;
++  // UT3G has no INA231; report nominal power so the host keeps the GPU enabled.
++  if (!ina_ok || s->voltage_mv == 0) {
++    s->voltage_mv = 12000;
++    s->current_ma = 0;
++    s->bob_flt = false;
++  }
+ }
+ 
+ static void pcie_power_off(void) {
+@@ -168,6 +175,7 @@ static void handle_usb_control(void) {
+     }
+ 
+     if (bmReq == USB_SETUP_DIR_HOST_TO_DEV && bReq == USB_REQ_SET_ADDRESS) {
++      if (!is_usb2) ss_seen = 1;
+       usb_handle_set_address(wValL);
+       uart_puts("[A]\n");
+     } else if (bmReq == USB_SETUP_DIR_DEV_TO_HOST && bReq == USB_REQ_GET_DESCRIPTOR) {
+@@ -426,6 +434,7 @@ void int0_isr(void) __interrupt(0) {
+     if (periph_status & USB_PERIPH_BUS_RESET) {
+       uint8_t link_event = REG_USB_PHY_CTRL_91D1;
+       REG_USB_PHY_CTRL_91D1 = link_event;
++      dma_dwords = 0;  // a replugged host starts a new session
+       uart_puts("[RST ");
+       uart_puthex(link_event);
+       uart_puts("]\n");
+@@ -445,7 +454,7 @@ void int0_isr(void) __interrupt(0) {
+       REG_USB_EP_READY = ep;
+     } else if (periph_status & USB_PERIPH_LINK_EVENT) {
+       uint8_t ep = REG_BUF_CFG_9300;
+-      if (ep & BUF_CFG_9300_SS_FAIL) {
++      if ((ep & BUF_CFG_9300_SS_FAIL) && !ss_seen) {
+         uart_puts("[USB2 fallback]\n");
+         // fallback to USB2
+         is_usb2 = 1;
