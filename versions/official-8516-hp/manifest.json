@@ -1,0 +1,71 @@
+{
+  "task": "T-20261102-02",
+  "status": "BLOCKED",
+  "blocker": "Unmodified upstream build differs from the supplied official reference; root cause unresolved. No hotplug patch produced.",
+  "upstream_repository": "https://github.com/tinygrad/asm2464pd-firmware",
+  "upstream_commit": "8516b7687318c087cb1c0493b2af4923691a4511",
+  "firmware_repository_base": "3856865cb80065cf500f90c08267dc967964b861",
+  "product_string": "custom 8516b768-CLEAN",
+  "artifact": {
+    "file": "baseline-unmodified_wrapped.bin",
+    "kind": "UNMODIFIED_BASELINE_ONLY_NOT_HOTPLUG_CANDIDATE",
+    "size": 9169,
+    "body_size": 9159,
+    "sha256": "3874ac38fd55d1f795b71dfe8ce79b45f378d6bbf4f30e3a1f44a0e1fedb4717"
+  },
+  "official_reference": {
+    "size": 9235,
+    "body_size": 9225,
+    "sha256": "6fdb1ffc2ee9206ba2bc95a384d88b3346dac47a0524d54a34a5a14cb50132fb",
+    "local_source": "/Users/mile/work/artifacts/X-20261024-05/base-source/openpilot/system/hardware/chestnut/firmware_wrapped.bin"
+  },
+  "comparison": {
+    "identical": false,
+    "wrapped_size_delta": -66,
+    "first_body_difference_offset": 4,
+    "built_body_prefix_hex": "020016021de400000000000000000000",
+    "official_body_prefix_hex": "020016021e2100000000000000000000"
+  },
+  "toolchain": {
+    "sdcc": "4.6.0 #16555 (Mac OS X ppc)",
+    "sdobjcopy": "GNU Binutils 2.46.0",
+    "python": "3.14.2",
+    "make": "GNU Make 3.81",
+    "host": "macOS 15.6.1 arm64"
+  },
+  "commands": [
+    "make -C handmade wrapped",
+    "make -C handmade -B wrapped"
+  ],
+  "checks": {
+    "build_exit": 0,
+    "forced_rebuild_exit": 0,
+    "forced_rebuild_identical": true,
+    "upstream_tracked_diff_empty": true,
+    "wrapper_validation": "PASS for baseline and reference using extracted flash.py validate_image",
+    "product_string": "PASS for baseline and reference",
+    "official_reference_sha256_matches_task": true
+  },
+  "hardware_io": false,
+  "hotplug_patch": null,
+  "reset_timing_choice": null,
+  "phase2": "NOT_RUN: awaiting resolution of baseline mismatch and GO DEVICE",
+  "upstream_input_sha256": {
+    "handmade/Makefile": "d236373e862aadb1e892e0d0d2f8131400b1227a79e325981d398ad0982cc1cf",
+    "handmade/e4_flash.py": "20af3a6b55b88befc9d9e97ead8751f173484cd0554d9a75ce45ec2f29b182ae",
+    "handmade/src/crt0.s": "bf7cb61b8dbd8459c2e7ae30d9854e586d506ec934e538ee249b17abf1b93946",
+    "handmade/src/flash.h": "847861aec6c6ee9e55a0108a6f0a785e622718465edae7b42a86faf7b34964fd",
+    "handmade/src/gpio.h": "966c2cc1e80fe6bf14e5378d393bb54dde172c5f2a6bf3a094109128ed892526",
+    "handmade/src/i2c.h": "be7327a85efbea9131deca3b2cd85f247c00a94a12124b063a1ac29fb4362757",
+    "handmade/src/main.c": "cf719dba88fdbc109bac5109b716d09ec1ec026df4c4e97d2f85b27467f431c0",
+    "handmade/src/pcie_pio.h": "860cce3c1c36513d03b5265ca03ae46fce1cc47e1b96cdf5ce8987aa734213d2",
+    "handmade/src/pcie_tuning.h": "16bb9c139f5a259db159f58ade3e9e338e61e5c5b05b33f23fd00fd206356f22",
+    "handmade/src/registers.h": "16a7c4f335c7f3250987009353ebe4253e488ea577ddec80fa928299801ada82",
+    "handmade/src/types.h": "a8cc93c980092e11eeafa6075153df7dab6d1931f46516d82b49ec3c5d6e8d38",
+    "handmade/src/usb.h": "d26587681301931cba1d524927e37e0eb1fff6e3ec2140b9ad2585289931e231",
+    "handmade/test.py": "46b49f906585db82373aa446d523a18a04e34a759bcc50c1a1fdae483d34d1b2",
+    "handmade/test_pcie.py": "173c8f0599ba2d089bd93ec4723b7db7d5b915eb4f7cf42352447844ddff5666",
+    "handmade/test_pcie_badstate.py": "4041174ede3328de8a3c84e01abd2e1192c0dc90a5b21a402a659deaa66a4926",
+    "handmade/test_pcie_fuzz.py": "bc03bb85a9e5b33c8612361a5b30a07ad771cb99b921050522a70a3273564762"
+  }
+}
