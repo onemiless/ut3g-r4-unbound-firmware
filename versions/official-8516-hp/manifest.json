@@ -1,7 +1,7 @@
 {
   "task": "T-20261102-02",
-  "status": "BLOCKED",
-  "blocker": null,
+  "status": "BLOCKED_NEEDS_OWNER",
+  "blocker": "Baseline ROM recovery write acknowledged; dock offline pending cold power cycle, activation and final full-image verification",
   "upstream_repository": "https://github.com/tinygrad/asm2464pd-firmware",
   "upstream_commit": "8516b7687318c087cb1c0493b2af4923691a4511",
   "firmware_repository_base": "3856865cb80065cf500f90c08267dc967964b861",
@@ -63,7 +63,7 @@
     ]
   },
   "reset_timing_choice": "Immediate reset after 65 consecutive 1-ms samples in mode 3 following mode 1; provisional pending Phase 2 hardware results",
-  "phase2": "BLOCKED after owner reboot: 174c:2465 at 5000 Mbps is not recognized by current flash.py",
+  "phase2": "Baseline recovery transport completed; waiting for owner cold cycle before verification/candidate",
   "upstream_input_sha256": {
     "handmade/Makefile": "d236373e862aadb1e892e0d0d2f8131400b1227a79e325981d398ad0982cc1cf",
     "handmade/e4_flash.py": "20af3a6b55b88befc9d9e97ead8751f173484cd0554d9a75ce45ec2f29b182ae",
@@ -174,6 +174,29 @@
       "engaged": false,
       "required_next_step": "Coordinator confirmation of current identity and authorized recovery path; no identity whitelist override performed",
       "evidence": "reports/T-20261102-02/round2/ on workspace task branch"
+    },
+    "recovery_2465": {
+      "utc": "2026-11-02T11:28:04Z",
+      "ids": "174c:2465",
+      "product": "ASM246X series",
+      "serial": "AAAABBBB001C",
+      "speed_mbps": 5000,
+      "bot_E4_B450_read": "78",
+      "bot_CSW": "signature/tag/residue/status PASS",
+      "tool_adaptation": "Exact identity added to ROM_VID_PIDS only in recovery process memory; original flash.py file unchanged",
+      "baseline_sha256": "3874ac38fd55d1f795b71dfe8ce79b45f378d6bbf4f30e3a1f44a0e1fedb4717",
+      "rom_write_acknowledged": true,
+      "process_exit": 0,
+      "final_full_image_verification": false,
+      "activation_proven": false,
+      "activation_output": "chestnut did not re-enumerate, firmware activates on its next power cycle",
+      "candidate_flashed": false,
+      "watch_pid": 12906,
+      "watch_window_utc": [
+        "2026-11-02T11:29:17Z",
+        "2026-11-02T11:59:17Z"
+      ],
+      "next_step": "Owner cold cycle dock: unplug USB and 12 V, wait 10 s, reconnect 12 V first then USB; keep C3XL powered. Verify active baseline and full image before candidate."
     }
   }
 }

@@ -27,6 +27,21 @@ Recovery remains blocked pending coordinator confirmation of the actual
 identity and an authorized supported recovery path. The earlier 12 Mbps /
 manager-stopped observation above is historical, not the final Round 2 state.
 
+Latest recovery attempt (11:28:04 UTC): after the renewed 5000-Mbps recovery
+instruction, an exact 174c:2465/product/serial/speed guard and read-only BOT E4
+probe passed (B450=78, valid CSW). Upstream's recovery utility supports selecting
+a device by USBDEV; the task driver selected this identity by adding it only to
+the imported flash.py module's in-memory ROM ID table. The on-device flash.py
+file was not changed. Its original recovery path printed `recovery flash done`
+and exited 0, but its activation attempt did not re-enumerate the dock.
+This acknowledges the ROM write transaction, not a final full-image readback
+or an activated baseline. No candidate flash has occurred. Owner cold cycle
+is now required before those checks: unplug dock USB and 12 V, wait 10 s,
+connect 12 V first then USB, leaving C3XL powered. Watcher PID 12906 is armed
+11:29:17–11:59:17 UTC. Raw recovery evidence and the exact task driver are in
+workspace reports/T-20261102-02/recovery/. No manual VBUS unplug simulation
+was performed; the activation attempt was inside the prescribed flash.py path.
+
 Upstream: `tinygrad/asm2464pd-firmware` commit
 `8516b7687318c087cb1c0493b2af4923691a4511`, directory `handmade/`.
 `official-8516-hp.patch` changes only `handmade/src/main.c`:
