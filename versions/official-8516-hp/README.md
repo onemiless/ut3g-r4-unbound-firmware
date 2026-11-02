@@ -15,6 +15,18 @@ performed after stopping the failed flash. Coordinator-directed recovery is
 needed before activation or bench testing. Evidence is in the workspace branch
 task/T-20261102-02, reports/T-20261102-02/device/.
 
+Round 2: the physical reconnect watcher ran from 10:49:16 to 11:19:16 UTC
+(832 samples; interrupted by an owner-initiated C3XL reboot). After that reboot,
+the dock enumerated at 5000 Mbps as **174c:2465 / ASM246X series**, serial
+AAAABBBB001C, Mass Storage / SCSI / Bulk-Only. The current device flash.py lists
+ROM IDs 174c:2464/2463 and different ROM product strings. Its find_chestnut()
+returns no device and in_rom_bootloader() returns false for this identity.
+No new flash was attempted and no identity whitelist was overridden. Manager
+is active again after the owner's reboot, offroad=true and engaged=false.
+Recovery remains blocked pending coordinator confirmation of the actual
+identity and an authorized supported recovery path. The earlier 12 Mbps /
+manager-stopped observation above is historical, not the final Round 2 state.
+
 Upstream: `tinygrad/asm2464pd-firmware` commit
 `8516b7687318c087cb1c0493b2af4923691a4511`, directory `handmade/`.
 `official-8516-hp.patch` changes only `handmade/src/main.c`:

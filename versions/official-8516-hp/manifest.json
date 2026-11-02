@@ -63,7 +63,7 @@
     ]
   },
   "reset_timing_choice": "Immediate reset after 65 consecutive 1-ms samples in mode 3 following mode 1; provisional pending Phase 2 hardware results",
-  "phase2": "BLOCKED during baseline flashing; patched candidate never flashed",
+  "phase2": "BLOCKED after owner reboot: 174c:2465 at 5000 Mbps is not recognized by current flash.py",
   "upstream_input_sha256": {
     "handmade/Makefile": "d236373e862aadb1e892e0d0d2f8131400b1227a79e325981d398ad0982cc1cf",
     "handmade/e4_flash.py": "20af3a6b55b88befc9d9e97ead8751f173484cd0554d9a75ce45ec2f29b182ae",
@@ -149,6 +149,31 @@
       "vbus_enable": 1
     },
     "next_step": "Coordinator-directed recovery; no further reset or power cycle performed after incomplete flash",
-    "evidence": "onemiless/claude-codex-workspace branch task/T-20261102-02 reports/T-20261102-02/device/"
+    "evidence": "onemiless/claude-codex-workspace branch task/T-20261102-02 reports/T-20261102-02/device/",
+    "round2": {
+      "watch_window_utc": [
+        "2026-11-02T10:49:16Z",
+        "2026-11-02T11:19:16Z"
+      ],
+      "samples": 832,
+      "owner_reboot": true,
+      "new_flash_attempts": 0,
+      "current_vid_pid": "174c:2465",
+      "current_product": "ASM246X series",
+      "current_speed_mbps": 5000,
+      "serial": "AAAABBBB001C",
+      "interface": "Mass Storage / SCSI / Bulk-Only",
+      "find_chestnut": [
+        null,
+        null,
+        null
+      ],
+      "in_rom_bootloader": false,
+      "manager": "active after owner reboot",
+      "offroad": true,
+      "engaged": false,
+      "required_next_step": "Coordinator confirmation of current identity and authorized recovery path; no identity whitelist override performed",
+      "evidence": "reports/T-20261102-02/round2/ on workspace task branch"
+    }
   }
 }
