@@ -1,0 +1,11 @@
+mkdir -p build/obj
+sdas8051 -l -o -s src/crt0.s
+mv src/crt0.rel build/obj/crt0.rel
+mv src/crt0.lst build/obj/ 2>/dev/null || true
+mv src/crt0.sym build/obj/ 2>/dev/null || true
+sdcc -mmcs51 --model-small --opt-code-speed --allow-unsafe-read --std-c99 -Isrc --no-xinit-opt -DGIT_VERSION=\"8516b768-CLEAN\" -c src/main.c -o build/obj/main.rel
+sdcc -mmcs51 --model-small --opt-code-speed --allow-unsafe-read --std-c99 -Isrc --no-xinit-opt -DGIT_VERSION=\"8516b768-CLEAN\" --code-loc 0x0000 --code-size 0x10000 --xram-loc 0x0000 --xram-size 0x10000 --iram-size 0x100 build/obj/crt0.rel build/obj/main.rel -o build/firmware.ihx
+Converting HEX to BIN...
+Wrapping firmware with ASM2464 header...
+Built: build/firmware_wrapped.bin
+-rw-r--r--  1 mile  wheel  9246 Nov  2 23:05 build/firmware_wrapped.bin

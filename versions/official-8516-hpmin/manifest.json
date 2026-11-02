@@ -1,0 +1,25 @@
+{
+  "task": "T-20261102-07",
+  "upstream_commit": "8516b7687318c087cb1c0493b2af4923691a4511",
+  "patch_base": "6fd8d37e",
+  "artifact": {
+    "file": "firmware_wrapped.bin",
+    "size": 9246,
+    "sha256": "8c043a871cc2e3ba8dbe2d31dbdb44e641c618ea93e7dc32c7ddbfdee26f36f1"
+  },
+  "patch_sha256": "2155f46996ce8d5aedacb1f61be4e72e0c0a67a87b3c812a35aaa66fa1b91b96",
+  "baseline_sha256": "3874ac38fd55d1f795b71dfe8ce79b45f378d6bbf4f30e3a1f44a0e1fedb4717",
+  "product": "custom 8516b768-CLEAN",
+  "sdcc": "4.6.0 #16555",
+  "fresh_worktree_identical": true,
+  "validate_image": "PASS (actual device flash.py function)",
+  "data_path_symbolic_assembly": {
+    "do_usb_bulk_in": "532cab5abcc5a431395a444f9c26653d5eaf8627dbcff74022adfadcf7cbf080",
+    "handle_usb_bulk_data": "10e0adf562a4a73ec533b195b158a577135ea8e31fd89ecb9f483f3f7424c434",
+    "pcie_read_chunk": "3eb243b689018360e4c4287648efeaa543273b787bfd5f3055584c02bd99074a",
+    "pcie_write_chunk": "baec280ea8923fc3b17e7729707d0985496843ad75c2da709d039e498c95eec9"
+  },
+  "headers_descriptors": "byte identical",
+  "control_note": "handle_usb_control includes the requested SET_ADDRESS ss_seen assignment; whole-function assembly cannot be identical. Bulk and PCIe function instructions match after comments and generated source-scope suffix normalization.",
+  "patch_logic_changes": false
+}
