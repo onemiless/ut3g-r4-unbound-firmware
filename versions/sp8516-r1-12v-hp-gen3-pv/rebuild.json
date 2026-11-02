@@ -1,0 +1,10 @@
+{
+  "source_head": "70d0f08d5fb4d848f25b1ebd5f8bf1c018af2c1a",
+  "compiler": "SDCC 4.6.0 #16555",
+  "fresh_worktree_rebuild_identical": true,
+  "compile_fixes": [],
+  "container_limit": 9606,
+  "container_bytes": 9209,
+  "container_free_bytes": 397,
+  "loader_free_bytes": 456
+}
