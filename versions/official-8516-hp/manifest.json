@@ -1,7 +1,7 @@
 {
   "task": "T-20261102-02",
   "status": "BLOCKED_NEEDS_OWNER",
-  "blocker": "Candidate SPI image fully verified; owner cold cycle needed to activate candidate before bench",
+  "blocker": "600-second high bench passed; dock later disappeared without owner cable/power changes. Auto GPU test blocked by missing USB device, still absent after owner replug and authorized C3XL reboot.",
   "upstream_repository": "https://github.com/tinygrad/asm2464pd-firmware",
   "upstream_commit": "8516b7687318c087cb1c0493b2af4923691a4511",
   "firmware_repository_base": "3856865cb80065cf500f90c08267dc967964b861",
@@ -49,7 +49,7 @@
     "patched_build_exit": 0,
     "patched_wrapper_and_product": "PASS",
     "data_path_source_and_symbolic_assembly": "PASS",
-    "phase2": "NOT_RUN",
+    "phase2": "PARTIAL: high 600s, candidate activation, AMD copy passed; later USB loss and auto blocked",
     "patch_apply_clean_upstream_exit": 0,
     "independent_worktree_rebuild_exit": 0,
     "independent_rebuild_cmp_exit": 0
@@ -63,7 +63,7 @@
     ]
   },
   "reset_timing_choice": "Immediate reset after 65 consecutive 1-ms samples in mode 3 following mode 1; provisional pending Phase 2 hardware results",
-  "phase2": "Baseline active/triple verified; candidate written/full-span verified/triple wrapper verified; waiting candidate cold activation",
+  "phase2": "Candidate active and SPI verified; high bench measured; physical hotplug acceptance and valid auto comparison incomplete",
   "upstream_input_sha256": {
     "handmade/Makefile": "d236373e862aadb1e892e0d0d2f8131400b1227a79e325981d398ad0982cc1cf",
     "handmade/e4_flash.py": "20af3a6b55b88befc9d9e97ead8751f173484cd0554d9a75ce45ec2f29b182ae",
@@ -226,6 +226,52 @@
       "runtime_after_write": "Still baseline: C0 0000000000 at 5000 Mbps, LTSSM 78",
       "next_step": "Owner dock USB+12 V off 10 s, 12 V first then USB. Verify candidate C0 12000/0/0 before bench.",
       "evidence": "reports/T-20261102-02/candidate/ in workspace task branch"
+    },
+    "high_bench": {
+      "capture_s": 599.9669871090002,
+      "model_publications_observed": 12000,
+      "big_true_publications": 12000,
+      "big_false_publications": 0,
+      "observed_hz": 20.0011004902506,
+      "modelExecutionTime_ms": {
+        "p50": 45.390838757157326,
+        "p95": 46.242063865065575
+      },
+      "max_frameDropPerc": 0.0,
+      "dock_reenumeration_count": 0,
+      "first_failure": {
+        "line": "1979.299952 big model load failed, cycling onroad to retry",
+        "since_ignition_s": 67.26685506700005,
+        "since_capture_s": -58.765714535999905
+      },
+      "camera_sizes": {
+        "0": [
+          1928,
+          1208
+        ],
+        "2": [
+          1928,
+          1208
+        ]
+      },
+      "safety": "all captured rows have nonempty Panda noOutput, controlsAllowed=false, selfdrive disabled",
+      "first_failure_scope": "Startup load failure 58.77 s before measurement; no AMD/model fallback match in measurement window"
+    },
+    "post_bench_failure": {
+      "usb_disconnect_utc": "2026-11-02T12:01:15Z",
+      "kernel_mono": 2716.252415,
+      "owner_report": "USB and 12 V not touched",
+      "auto_first_logged_mono": 3049.726851,
+      "cause": "not established",
+      "auto_big_publications": 0,
+      "auto_partial_capture_s": 171.89900102799993,
+      "auto_comparison_valid": false,
+      "physical_cold_replug_reported": true,
+      "authorized_C3XL_reboot_completed": true,
+      "current_USB": "root hubs only at 12:28:24 UTC",
+      "host_controller_recovery": "DWC3 unbind caused kernel fault at msm_dwc3_perf_vote_work and unplanned reboot; do not repeat this recovery method",
+      "planned_hotplug_x5": "NOT_RUN",
+      "onroad_physical_unplug": "NOT_RUN"
     }
   }
 }
