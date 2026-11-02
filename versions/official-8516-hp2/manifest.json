@@ -1,0 +1,70 @@
+{
+  "wrapper": "PASS (actual flash.py validate_image)",
+  "product": "custom 8516b768-CLEAN",
+  "artifact": {
+    "size": 9546,
+    "body_size": 9536,
+    "sha256": "2a918d03c25a35a579796d54a57235e24f4296902d89f252988a1a2b85705c8e"
+  },
+  "patch_sha256": "796a9e9ae8f74e3dbf8a5314087d113784614ab7fabe99fc23f28f85c20c8dd9",
+  "preserved_symbolic_assembly_sha256": {
+    "do_usb_bulk_in": "532cab5abcc5a431395a444f9c26653d5eaf8627dbcff74022adfadcf7cbf080",
+    "handle_usb_bulk_data": "10e0adf562a4a73ec533b195b158a577135ea8e31fd89ecb9f483f3f7424c434",
+    "handle_usb_control": "2df039e4b3a8a3aa7e47c174b4cfda63411b5a8e74b7832c25986d1bf0dec5f3",
+    "pcie_read_chunk": "f8c92fd815bdd06e80272f6506cb7df0c631e5024f887bef2568c10bdbe7e5cd",
+    "pcie_write_chunk": "7953ec884bd93c699263a14897d90da39b7bbb2fbb483c92e77078ca645eaed7"
+  },
+  "source_headers_crt0": "IDENTICAL",
+  "data_functions_source": "IDENTICAL",
+  "linker_xseg": "0x0000-0x0008",
+  "absolute_storage": "0x5D60-0x5D64",
+  "hardware_io": false,
+  "task": "T-20261102-04",
+  "status": "PHASE1_DONE",
+  "upstream_repository": "https://github.com/tinygrad/asm2464pd-firmware",
+  "upstream_commit": "8516b7687318c087cb1c0493b2af4923691a4511",
+  "firmware_base": "dbdfab9e1502b8eb6359b8cf843947cf7f58f702",
+  "parent_artifact_sha256": "c0eea80e0d180141a638df5ebd25c54fcd0d4b1c9bd0b49a428ca0ad2ef0ba1a",
+  "toolchain": {
+    "sdcc": "4.6.0 #16555 (Mac OS X ppc)",
+    "sdobjcopy": "2.46.0",
+    "make": "3.81",
+    "python": "3.14.2"
+  },
+  "cflags": "-mmcs51 --model-small --opt-code-speed --allow-unsafe-read --std-c99 -Isrc --no-xinit-opt -DGIT_VERSION=\\\"8516b768-CLEAN\\\"",
+  "counters": {
+    "0x5D60-0x5D61": "detach resets issued, uint16 little endian, modulo 65536",
+    "0x5D62-0x5D63": "confirmed mode-3 episodes without qualifying LINK_EVENT, uint16 little endian, modulo 65536",
+    "0x5D64": "magic 0xB2; mismatch initializes both counters"
+  },
+  "checks": {
+    "build_exit": 0,
+    "fresh_worktree_build_exit": 0,
+    "fresh_worktree_cmp_exit": 0,
+    "actual_flash_py_validate_image_exit": 0,
+    "source_and_symbolic_assembly_comparison_exit": 0,
+    "c_polling_replay_exit": 0,
+    "c_polling_replay_cases": 12
+  },
+  "limitations": [
+    "Offline only: CC31 persistence/re-enumeration and physical hotplug unverified.",
+    "Clock increments once per timer-backed sleep(1) loop; ISR/work overhead extends wall time.",
+    "Symbolic instructions identical; linked addresses can relocate.",
+    "Single-byte magic can coincidentally match cold RAM (1/256 for uniform garbage); it is not a hardware cold-boot flag.",
+    "LINK_EVENT plus PHY mode is a stricter heuristic, not proof of physical unplug."
+  ],
+  "evidence": "onemiless/claude-codex-workspace branch task/T-20261102-04 reports/T-20261102-04/",
+  "preimplementation_failure_cases": [
+    "- No SS seen: mode 3 never resets; boot USB2 fallback preserved.",
+    "- Mode 3 without LINK_EVENT: never resets, counts one rejected episode after confirmation/window, no repeated count on a long plateau.",
+    "- Mode 3 interrupted before 65 elapsed ticks: never resets/counts.",
+    "- Link event within +/-128 ticks of edge: reset only at >=65 elapsed ticks; +128 remains eligible, +/-129 rejected.",
+    "- Return to mode 1 clears latch/pending state; an old link must not reset a later episode.",
+    "- Counter/timestamp wrap must not resurrect a stale event.",
+    "- ISR flag handoff cannot lose events while main consumes it; timestamp ownership stays in main.",
+    "- Cold magic mismatch initializes counters; warm startup preserves them; reset counter increment precedes CC31.",
+    "- Startup/linker/register/buffer accesses must not clear or overlap absolute counter storage.",
+    "- Data source and symbolic assembly must remain identical; clean rebuild and wrapper/product checks must pass.",
+    "- Hardware persistence, true timing, re-enumeration and spontaneous-loss cause remain unverified offline."
+  ]
+}

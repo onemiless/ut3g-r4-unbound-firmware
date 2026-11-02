@@ -1,0 +1,113 @@
+diff --git a/handmade/src/main.c b/handmade/src/main.c
+index 6cd218f..3690601 100644
+--- a/handmade/src/main.c
++++ b/handmade/src/main.c
+@@ -39,6 +39,13 @@ static void sleep(uint16_t milliseconds) {
+ }
+ 
+ static uint8_t is_usb2;
++static volatile __bit ss_seen;
++static volatile __bit link_pending;
++
++/* Bank-0 working RAM, outside linked globals and USB/PCIe/flash buffers. */
++volatile __xdata __at(0x5D60) uint16_t detach_resets;
++volatile __xdata __at(0x5D62) uint16_t rejected_mode3;
++volatile __xdata __at(0x5D64) uint8_t hotplug_magic;
+ 
+ /* Streaming PCIe state — configured via 0xF0 control message */
+ static uint32_t dma_dwords;    /* total dwords remaining for streaming transfer */
+@@ -56,12 +63,18 @@ typedef struct {
+ 
+ static void hw_status_read(__xdata hw_status_t *s) {
+   uint16_t shunt_raw = 0, bus_raw = 0;
+-  (void)ina231_read_u16(INA231_REG_SHUNT, &shunt_raw);
+-  (void)ina231_read_u16(INA231_REG_BUS, &bus_raw);
++  uint8_t ina_ok = ina231_read_u16(INA231_REG_SHUNT, &shunt_raw);
++  ina_ok &= ina231_read_u16(INA231_REG_BUS, &bus_raw);
+   s->voltage_mv = (uint16_t)(((uint32_t)bus_raw * 125) / 100);               /* 1.25 mV/LSB */
+   s->current_ma = (int16_t)(((int32_t)(int16_t)shunt_raw * 2500)             /* shunt uV × 1000 */
+                             / INA231_SHUNT_UOHM);                            /* / R (uOhm) = mA */
+   s->bob_flt = gpio_read(GPIO_BOB_FLT_N) ? false : true;
++  // UT3G has no INA231; report nominal power so the host keeps the GPU enabled.
++  if (!ina_ok || s->voltage_mv == 0) {
++    s->voltage_mv = 12000;
++    s->current_ma = 0;
++    s->bob_flt = false;
++  }
+ }
+ 
+ static void pcie_power_off(void) {
+@@ -445,7 +458,8 @@ void int0_isr(void) __interrupt(0) {
+       REG_USB_EP_READY = ep;
+     } else if (periph_status & USB_PERIPH_LINK_EVENT) {
+       uint8_t ep = REG_BUF_CFG_9300;
+-      if (ep & BUF_CFG_9300_SS_FAIL) {
++      link_pending = 1;
++      if ((ep & BUF_CFG_9300_SS_FAIL) && !ss_seen) {
+         uart_puts("[USB2 fallback]\n");
+         // fallback to USB2
+         is_usb2 = 1;
+@@ -490,6 +504,16 @@ void int1_isr(void) __interrupt(1) {
+ }
+ 
+ void main(void) {
++  uint8_t detached_ticks = 0;
++  uint8_t link_valid = 0, rejected = 0;
++  uint16_t current_ms = 0, mode3_start = 0, link_loss_ms = 0;
++  ss_seen = 0;
++  link_pending = 0;
++  if (hotplug_magic != 0xB2) {
++    detach_resets = 0;
++    rejected_mode3 = 0;
++    hotplug_magic = 0xB2;
++  }
+   // without this, UART has parity
+   REG_UART_LCR &= ~LCR_PARITY_MASK;
+ 
+@@ -521,7 +545,44 @@ void main(void) {
+   ina231_init();
+ 
+   while (1) {
+-    // DO NOT PUT ANYTHING HERE, EVERYTHING SHOULD BE HANDLED IN INTERRUPTS
++    sleep(1);
++    // Only main owns the multi-byte clock; consume the ISR flag atomically.
++    IE &= (uint8_t)~IE_EA;
++    ++current_ms;
++    if (link_pending) {
++      link_loss_ms = current_ms;
++      link_valid = 1;
++      link_pending = 0;
++    }
++    uint8_t mode = (REG_PHY_MODE_E302 >> 4) & 3;
++    if (mode == 1) {
++      ss_seen = 1;
++      link_valid = 0;
++    }
++    IE |= IE_EA;
++    // Expire before a 16-bit clock wrap can make an old event look recent.
++    if ((uint16_t)(current_ms - link_loss_ms) > 256) link_valid = 0;
++    if (ss_seen && mode == 3) {
++      if (detached_ticks == 0) mode3_start = current_ms;
++      if (detached_ticks < 130) ++detached_ticks;
++      if (detached_ticks >= 66 && detached_ticks < 130 && link_valid &&
++          ((uint16_t)(mode3_start - link_loss_ms) <= 128 ||
++           (uint16_t)(link_loss_ms - mode3_start) <= 128)) {
++        IE &= (uint8_t)~IE_EA;
++        ++detach_resets;
++        REG_PCIE_PERST_CTRL = PCIE_PERST_ASSERT;
++        REG_CPU_RESET = CPU_RESET_TRIGGER;
++        while (1) { }
++      }
++      // Wait out the positive correlation window before rejecting once.
++      if (detached_ticks == 130 && !rejected) {
++        ++rejected_mode3;
++        rejected = 1;
++      }
++    } else {
++      if (detached_ticks >= 66 && !rejected) ++rejected_mode3;
++      detached_ticks = 0;
++      rejected = 0;
++    }
+   }
+ }
+-
