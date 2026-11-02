@@ -42,6 +42,24 @@ connect 12 V first then USB, leaving C3XL powered. Watcher PID 12906 is armed
 workspace reports/T-20261102-02/recovery/. No manual VBUS unplug simulation
 was performed; the activation attempt was inside the prescribed flash.py path.
 
+Candidate written at 11:36:01 UTC: after owner cold activation, baseline
+returned as custom 8516b768-CLEAN / 5000 Mbps / LTSSM 78 / C0 0000000000.
+Three full SPI wrapper reads matched the baseline hash. The candidate then
+programmed sectors 0x00000/0x01000/0x02000 and passed original full-span
+verification (SHA-256 911abd8dee12e3169f8e9c7efb05fce8b3a9f863490e9e67396ccfcc1c3311a3).
+Three additional reads of the actual 9290-byte wrapper all matched candidate
+SHA-256 c0eea80e0d180141a638df5ebd25c54fcd0d4b1c9bd0b49a428ca0ad2ef0ba1a.
+The span hash includes config/padding; it is not the wrapper hash.
+
+The task process disabled erase/program retries and the VBUS activation call;
+the device flash.py source is unchanged. No VBUS cycle was performed. Runtime
+remains baseline until a physical cold cycle, proven by still-zero C0 after
+writing. Required next step is another dock USB+12 V off for 10 seconds,
+12 V first then USB, after this candidate write. Candidate activation, physical
+hotplug trials and the 600-second bench remain unverified. Watcher PID 12906
+continues until 11:59:17 UTC. Exact driver and SPI evidence are in workspace
+reports/T-20261102-02/candidate/.
+
 Upstream: `tinygrad/asm2464pd-firmware` commit
 `8516b7687318c087cb1c0493b2af4923691a4511`, directory `handmade/`.
 `official-8516-hp.patch` changes only `handmade/src/main.c`:

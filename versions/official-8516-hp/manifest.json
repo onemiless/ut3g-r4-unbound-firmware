@@ -1,7 +1,7 @@
 {
   "task": "T-20261102-02",
   "status": "BLOCKED_NEEDS_OWNER",
-  "blocker": "Baseline ROM recovery write acknowledged; dock offline pending cold power cycle, activation and final full-image verification",
+  "blocker": "Candidate SPI image fully verified; owner cold cycle needed to activate candidate before bench",
   "upstream_repository": "https://github.com/tinygrad/asm2464pd-firmware",
   "upstream_commit": "8516b7687318c087cb1c0493b2af4923691a4511",
   "firmware_repository_base": "3856865cb80065cf500f90c08267dc967964b861",
@@ -63,7 +63,7 @@
     ]
   },
   "reset_timing_choice": "Immediate reset after 65 consecutive 1-ms samples in mode 3 following mode 1; provisional pending Phase 2 hardware results",
-  "phase2": "Baseline recovery transport completed; waiting for owner cold cycle before verification/candidate",
+  "phase2": "Baseline active/triple verified; candidate written/full-span verified/triple wrapper verified; waiting candidate cold activation",
   "upstream_input_sha256": {
     "handmade/Makefile": "d236373e862aadb1e892e0d0d2f8131400b1227a79e325981d398ad0982cc1cf",
     "handmade/e4_flash.py": "20af3a6b55b88befc9d9e97ead8751f173484cd0554d9a75ce45ec2f29b182ae",
@@ -197,6 +197,35 @@
         "2026-11-02T11:59:17Z"
       ],
       "next_step": "Owner cold cycle dock: unplug USB and 12 V, wait 10 s, reconnect 12 V first then USB; keep C3XL powered. Verify active baseline and full image before candidate."
+    },
+    "candidate_write": {
+      "utc": "2026-11-02T11:36:01Z",
+      "baseline_active": {
+        "product": "custom 8516b768-CLEAN",
+        "speed_mbps": 5000,
+        "ltssm": "78",
+        "c0": "0000000000"
+      },
+      "baseline_spi_reads": 3,
+      "baseline_spi_sha256": "3874ac38fd55d1f795b71dfe8ce79b45f378d6bbf4f30e3a1f44a0e1fedb4717",
+      "candidate_flashed": true,
+      "candidate_wrapper_bytes": 9290,
+      "candidate_spi_reads": 3,
+      "candidate_spi_sha256": "c0eea80e0d180141a638df5ebd25c54fcd0d4b1c9bd0b49a428ca0ad2ef0ba1a",
+      "programmed_sectors": [
+        "0x00000",
+        "0x01000",
+        "0x02000"
+      ],
+      "programmed_span_sha256": "911abd8dee12e3169f8e9c7efb05fce8b3a9f863490e9e67396ccfcc1c3311a3",
+      "final_full_image_verification": true,
+      "process_exit": 0,
+      "activation_proven": false,
+      "vbus_activation": "Skipped in task process; physical cold activation required",
+      "retries": "Disabled in task process; fail on first operation error",
+      "runtime_after_write": "Still baseline: C0 0000000000 at 5000 Mbps, LTSSM 78",
+      "next_step": "Owner dock USB+12 V off 10 s, 12 V first then USB. Verify candidate C0 12000/0/0 before bench.",
+      "evidence": "reports/T-20261102-02/candidate/ in workspace task branch"
     }
   }
 }
