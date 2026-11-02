@@ -1,6 +1,6 @@
 {
-  "status": "OFFLINE_CANDIDATE_NOT_FOR_FLASH",
-  "firmware": "UT3G_SP8516_UNBOUND_R1_OFFLINE.bin",
+  "status": "DIAGNOSTIC_BUILT_AND_HARDWARE_MEASURED",
+  "firmware": "firmware.bin",
   "wrapper_sha256": "601a1740c11014ff47adb42da84710d16ac926be6a6da91c7a32b7b1145355c1",
   "bytes": 98016,
   "raw": {
@@ -89,5 +89,8 @@
     "scripts/evaluate_factory_front_embedded_raw.py": "c967b0e0f96fc228876b58c598295dd79e6a5142c14713aaeb1d1c97c8a432fe",
     "scripts/factory_front_slot_policy.py": "9c066a7f0e8561af07c4663fe2df0e0894ae29efb00b535f8bcb81fd313308d2",
     "scripts/pack_userfw.py": "7b1b254ec9807a387c53c980d3ab014179ed66a32a75cb0a694f4fba87fa214f"
-  }
+  },
+  "hardware_io_scope": "Build was offline; flashing/activation/measurements are recorded separately in workspace reports/T-20261102-05",
+  "official_reference": "8516b7687318c087cb1c0493b2af4923691a4511",
+  "source_base": "3856865cb80065cf500f90c08267dc967964b861"
 }
