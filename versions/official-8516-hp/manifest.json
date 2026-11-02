@@ -1,17 +1,17 @@
 {
   "task": "T-20261102-02",
-  "status": "BLOCKED",
-  "blocker": "Unmodified upstream build differs from the supplied official reference; root cause unresolved. No hotplug patch produced.",
+  "status": "PHASE1_DONE",
+  "blocker": null,
   "upstream_repository": "https://github.com/tinygrad/asm2464pd-firmware",
   "upstream_commit": "8516b7687318c087cb1c0493b2af4923691a4511",
   "firmware_repository_base": "3856865cb80065cf500f90c08267dc967964b861",
   "product_string": "custom 8516b768-CLEAN",
   "artifact": {
-    "file": "baseline-unmodified_wrapped.bin",
-    "kind": "UNMODIFIED_BASELINE_ONLY_NOT_HOTPLUG_CANDIDATE",
-    "size": 9169,
-    "body_size": 9159,
-    "sha256": "3874ac38fd55d1f795b71dfe8ce79b45f378d6bbf4f30e3a1f44a0e1fedb4717"
+    "file": "firmware_wrapped.bin",
+    "kind": "OFFICIAL_8516_HOTPLUG_WITH_C0_12V_OFFLINE_CANDIDATE",
+    "size": 9290,
+    "body_size": 9280,
+    "sha256": "c0eea80e0d180141a638df5ebd25c54fcd0d4b1c9bd0b49a428ca0ad2ef0ba1a"
   },
   "official_reference": {
     "size": 9235,
@@ -34,8 +34,9 @@
     "host": "macOS 15.6.1 arm64"
   },
   "commands": [
-    "make -C handmade wrapped",
-    "make -C handmade -B wrapped"
+    "make -C handmade wrapped (baseline)",
+    "make -C handmade -B wrapped (baseline)",
+    "make -C handmade wrapped 'CFLAGS=-mmcs51 --model-small --opt-code-speed --allow-unsafe-read --std-c99 -Isrc --no-xinit-opt -DGIT_VERSION=\\\"8516b768-CLEAN\\\"' (patched)"
   ],
   "checks": {
     "build_exit": 0,
@@ -44,12 +45,25 @@
     "upstream_tracked_diff_empty": true,
     "wrapper_validation": "PASS for baseline and reference using extracted flash.py validate_image",
     "product_string": "PASS for baseline and reference",
-    "official_reference_sha256_matches_task": true
+    "official_reference_sha256_matches_task": true,
+    "patched_build_exit": 0,
+    "patched_wrapper_and_product": "PASS",
+    "data_path_source_and_symbolic_assembly": "PASS",
+    "phase2": "NOT_RUN",
+    "patch_apply_clean_upstream_exit": 0,
+    "independent_worktree_rebuild_exit": 0,
+    "independent_rebuild_cmp_exit": 0
   },
   "hardware_io": false,
-  "hotplug_patch": null,
-  "reset_timing_choice": null,
-  "phase2": "NOT_RUN: awaiting resolution of baseline mismatch and GO DEVICE",
+  "hotplug_patch": {
+    "file": "official-8516-hp.patch",
+    "sha256": "d58dbce710254e5bd80f5259c536e21d75444d74c378087106dd2a2e0b112560",
+    "upstream_files_changed": [
+      "handmade/src/main.c"
+    ]
+  },
+  "reset_timing_choice": "Immediate reset after 65 consecutive 1-ms samples in mode 3 following mode 1; provisional pending Phase 2 hardware results",
+  "phase2": "NOT_RUN: awaiting GO DEVICE T-20261102-02",
   "upstream_input_sha256": {
     "handmade/Makefile": "d236373e862aadb1e892e0d0d2f8131400b1227a79e325981d398ad0982cc1cf",
     "handmade/e4_flash.py": "20af3a6b55b88befc9d9e97ead8751f173484cd0554d9a75ce45ec2f29b182ae",
@@ -67,5 +81,47 @@
     "handmade/test_pcie.py": "173c8f0599ba2d089bd93ec4723b7db7d5b915eb4f7cf42352447844ddff5666",
     "handmade/test_pcie_badstate.py": "4041174ede3328de8a3c84e01abd2e1192c0dc90a5b21a402a659deaa66a4926",
     "handmade/test_pcie_fuzz.py": "bc03bb85a9e5b33c8612361a5b30a07ad771cb99b921050522a70a3273564762"
-  }
+  },
+  "baseline": {
+    "file": "baseline-unmodified_wrapped.bin",
+    "kind": "UNMODIFIED_BASELINE_ONLY_NOT_HOTPLUG_CANDIDATE",
+    "size": 9169,
+    "body_size": 9159,
+    "sha256": "3874ac38fd55d1f795b71dfe8ce79b45f378d6bbf4f30e3a1f44a0e1fedb4717"
+  },
+  "coordinator_round1": "Official baseline mismatch explicitly accepted; C0 nominal 12 V fallback explicitly requested",
+  "baseline_investigation": {
+    "upstream_CI": "ubuntu-latest; apt-get install sdcc make python3; no compiler pin",
+    "openpilot_commit": "a742df61827f8b34eee1af99bbb881201163e472",
+    "openpilot_commit_contents": "Version string and binary only; official wrapper SHA verified; no compiler provenance or flags recorded",
+    "result": "No reproducible exact official toolchain identified; continue with local baseline as directed; no dependency installed",
+    "duration_note": "Checked requested CI/Makefile/openpilot commit within 15-minute limit; no alternate pinned toolchain found."
+  },
+  "preserved_source_function_sha256": {
+    "do_usb_bulk_in": "ee9b5d415e1b2f510fe88a4a76352a83051b027748c9697815e8aaf4455009d0",
+    "handle_usb_bulk_data": "e611edcc3a0d0eb180fd1be5319f7178a75f3fcfdece406d95d31400493bccd8",
+    "handle_usb_control": "459f2de6289c2fd496b9e433cecf3bc611e357942022f8ef5a0138a026dac88b"
+  },
+  "preserved_symbolic_assembly_sha256": {
+    "do_usb_bulk_in": "532cab5abcc5a431395a444f9c26653d5eaf8627dbcff74022adfadcf7cbf080",
+    "handle_usb_bulk_data": "10e0adf562a4a73ec533b195b158a577135ea8e31fd89ecb9f483f3f7424c434",
+    "handle_usb_control": "2df039e4b3a8a3aa7e47c174b4cfda63411b5a8e74b7832c25986d1bf0dec5f3",
+    "pcie_read_chunk": "f9ae48185197f5850a562e4e40109452b670d1accc01f91ad2f547fa097ab7bc",
+    "pcie_write_chunk": "ac1e44759fdb0fc013f1990a9746760b432e21727469ee4571931946f699095f"
+  },
+  "assembly_comparison": "Comments and generated source-scope suffixes removed; instruction and label text otherwise identical. Linked bytes can differ due to relocated addresses; throughput is not measured.",
+  "preimplementation_failure_cases": [
+    "- First boot mode 3 must not reset before any SS mode 1.",
+    "- First boot SS_FAIL must retain official USB2 fallback.",
+    "- SS-seen LINK_EVENT SS_FAIL must acknowledge without latching USB2.",
+    "- Mode 3 shorter than 64 ms must not reset; non-3 clears dwell.",
+    "- Sustained mode 3 following SS must disable interrupts, assert PERST, trigger reset.",
+    "- Reset must not repeat while cable is absent; ss_seen/dwell cleared at startup.",
+    "- Polling must leave interrupts enabled during dwell and not modify data handlers.",
+    "- INA shunt failure OR bus failure OR zero measured voltage must report 12000/0/0.",
+    "- Valid INA data must retain official conversion and GPIO fault semantics.",
+    "- Wrapper/product identity must validate and rebuild deterministically.",
+    "- Bulk/F2/E4/descriptors/burst source must be identical apart from permitted C0 change.",
+    "- Polling, hardware mode mapping, reset behavior and load stability need Phase 2."
+  ]
 }

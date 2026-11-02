@@ -1,0 +1,73 @@
+diff --git a/handmade/src/main.c b/handmade/src/main.c
+index 6cd218f..72106a1 100644
+--- a/handmade/src/main.c
++++ b/handmade/src/main.c
+@@ -39,6 +39,7 @@ static void sleep(uint16_t milliseconds) {
+ }
+ 
+ static uint8_t is_usb2;
++static volatile __bit ss_seen;
+ 
+ /* Streaming PCIe state — configured via 0xF0 control message */
+ static uint32_t dma_dwords;    /* total dwords remaining for streaming transfer */
+@@ -56,12 +57,18 @@ typedef struct {
+ 
+ static void hw_status_read(__xdata hw_status_t *s) {
+   uint16_t shunt_raw = 0, bus_raw = 0;
+-  (void)ina231_read_u16(INA231_REG_SHUNT, &shunt_raw);
+-  (void)ina231_read_u16(INA231_REG_BUS, &bus_raw);
++  uint8_t ina_ok = ina231_read_u16(INA231_REG_SHUNT, &shunt_raw);
++  ina_ok &= ina231_read_u16(INA231_REG_BUS, &bus_raw);
+   s->voltage_mv = (uint16_t)(((uint32_t)bus_raw * 125) / 100);               /* 1.25 mV/LSB */
+   s->current_ma = (int16_t)(((int32_t)(int16_t)shunt_raw * 2500)             /* shunt uV × 1000 */
+                             / INA231_SHUNT_UOHM);                            /* / R (uOhm) = mA */
+   s->bob_flt = gpio_read(GPIO_BOB_FLT_N) ? false : true;
++  // UT3G has no INA231; report nominal power so the host keeps the GPU enabled.
++  if (!ina_ok || s->voltage_mv == 0) {
++    s->voltage_mv = 12000;
++    s->current_ma = 0;
++    s->bob_flt = false;
++  }
+ }
+ 
+ static void pcie_power_off(void) {
+@@ -445,7 +452,7 @@ void int0_isr(void) __interrupt(0) {
+       REG_USB_EP_READY = ep;
+     } else if (periph_status & USB_PERIPH_LINK_EVENT) {
+       uint8_t ep = REG_BUF_CFG_9300;
+-      if (ep & BUF_CFG_9300_SS_FAIL) {
++      if ((ep & BUF_CFG_9300_SS_FAIL) && !ss_seen) {
+         uart_puts("[USB2 fallback]\n");
+         // fallback to USB2
+         is_usb2 = 1;
+@@ -490,6 +497,8 @@ void int1_isr(void) __interrupt(1) {
+ }
+ 
+ void main(void) {
++  uint8_t detached_ticks = 0;
++  ss_seen = 0;
+   // without this, UART has parity
+   REG_UART_LCR &= ~LCR_PARITY_MASK;
+ 
+@@ -521,7 +530,20 @@ void main(void) {
+   ina231_init();
+ 
+   while (1) {
+-    // DO NOT PUT ANYTHING HERE, EVERYTHING SHOULD BE HANDLED IN INTERRUPTS
++    sleep(1);
++    uint8_t mode = (REG_PHY_MODE_E302 >> 4) & 3;
++    if (mode == 1) ss_seen = 1;
++    if (ss_seen && mode == 3) {
++      // 65 samples span at least 64 ms; shorter mode changes do not reset.
++      if (++detached_ticks == 65) {
++        IE &= (uint8_t)~IE_EA;
++        REG_PCIE_PERST_CTRL = PCIE_PERST_ASSERT;
++        REG_CPU_RESET = CPU_RESET_TRIGGER;
++        while (1) { }
++      }
++    } else {
++      detached_ticks = 0;
++    }
+   }
+ }
+ 

@@ -1,80 +1,112 @@
-# Official 8516 hotplug — BLOCKED at baseline reproduction
+# Official 8516 + hotplug + UT3G C0 12 V
 
-Task T-20261102-02 stopped before changing upstream code. The task explicitly
-requires BLOCKED when the unmodified build differs and the cause is unclear.
-`baseline-unmodified_wrapped.bin` is an **unmodified baseline**, not a hotplug
-candidate. No patch exists yet; no hardware was contacted or flashed.
+T-20261102-02 round 1: **PHASE1_DONE, offline candidate only**. No device was
+contacted or flashed. Phase 2 requires `GO DEVICE T-20261102-02`.
 
-Upstream: `tinygrad/asm2464pd-firmware` at
-`8516b7687318c087cb1c0493b2af4923691a4511`, clean tracked tree, unchanged Makefile.
-SDCC 4.6.0 #16555 (Mac OS X ppc), GNU sdobjcopy 2.46.0, GNU Make 3.81,
-Python 3.14.2, macOS 15.6.1 arm64. The Makefile selected sdobjcopy; objcopy
-was absent. It passed `-DGIT_VERSION='"8516b768-CLEAN"'` automatically because
-the checkout was clean. Product is exactly `custom 8516b768-CLEAN`.
+Upstream: `tinygrad/asm2464pd-firmware` commit
+`8516b7687318c087cb1c0493b2af4923691a4511`, directory `handmade/`.
+`official-8516-hp.patch` changes only `handmade/src/main.c`:
+
+- Reuse timer-backed `sleep(1)` to sample `(E302 >> 4) & 3` with interrupts enabled.
+  Once mode 1 has been observed, 65 consecutive mode-3 samples span at least
+  approximately 64 ms. Any other mode clears the dwell count. Then disable
+  interrupts, assert PERST and write CPU_RESET_TRIGGER to CC31. `ss_seen` and
+  dwell clear on startup, so an absent cable alone does not cause a reset loop.
+- After SS has been seen, acknowledge SS_FAIL without latching USB2. First-boot
+  USB2 fallback retains the official behavior.
+- Per the owner's round-1 decision, either INA read failure or zero voltage
+  makes C0 report 12000 mV, 0 mA, fault=0. Valid nonzero INA readings retain the
+  official conversions and GPIO fault behavior. Packet layout is unchanged.
+
+Immediate reset while detached is the provisional build choice, not a hardware
+result. Phase 2 must determine whether reconnect-triggered reset is needed.
+No LINK_EVENT correlation window or other R-series state machine was imported.
+Product remains exactly `custom 8516b768-CLEAN` as a compatibility identifier;
+it does not mean this patched image is official or unmodified.
+
+## Artifacts and baseline discrepancy
 
 | Wrapped image | Bytes | SHA-256 |
 | --- | ---: | --- |
-| Unmodified local build | 9169 | `3874ac38fd55d1f795b71dfe8ce79b45f378d6bbf4f30e3a1f44a0e1fedb4717` |
-| Supplied official reference | 9235 | `6fdb1ffc2ee9206ba2bc95a384d88b3346dac47a0524d54a34a5a14cb50132fb` |
+| Candidate `firmware_wrapped.bin` | 9290 | `c0eea80e0d180141a638df5ebd25c54fcd0d4b1c9bd0b49a428ca0ad2ef0ba1a` |
+| Local `baseline-unmodified_wrapped.bin` | 9169 | `3874ac38fd55d1f795b71dfe8ce79b45f378d6bbf4f30e3a1f44a0e1fedb4717` |
+| Official reference | 9235 | `6fdb1ffc2ee9206ba2bc95a384d88b3346dac47a0524d54a34a5a14cb50132fb` |
 
-The locally available official file was verified against the task's hash.
-Both wrappers pass the `flash.py validate_image` function extracted from
-`/private/tmp/T-20261031-06-tools/integration/openpilot/openpilot/system/hardware/chestnut/flash.py`:
-body length, 64 KiB limit, 0xA5 marker, byte sum, and body CRC32.
-Body lengths are 9159 and 9225 respectively. First differing body byte is at
-zero-based offset 4 (inside the interrupt vector jump target). Differences
-extend beyond the wrapper and product string. Compiler/version/flags/library
-provenance of the official reference has not been established; no cause is
-claimed. The first 16 body bytes of both images are recorded in manifest.json.
+The clean upstream build differs from the official reference by -66 bytes;
+first body difference is offset 4 (interrupt-vector jump target). Both wrappers
+and product strings validate. Forced baseline rebuilding was byte-identical.
+Round 1 explicitly accepts this discrepancy and authorizes the local baseline.
 
-## Repeat the offline build
+The requested provenance investigation took less than 15 minutes:
+upstream `.github/workflows/build.yml` uses `ubuntu-latest` and
+`apt-get install -y sdcc make python3`, without pinning SDCC. The original
+Makefile flags are shown in the build command below. Comma openpilot commit
+`a742df61827f8b34eee1af99bbb881201163e472` only updates CHESTNUT_FW_VERSION
+and the wrapped BIN; no compiler version or flags are recorded. Its BIN hashes
+to the official reference above. An exact toolchain was not identified; no
+alternate compiler was installed and no cause of the mismatch is claimed.
 
-Use SDCC 4.6.0 #16555 and the tool versions above. Start with a new directory:
+## Rebuild
+
+Tools used: SDCC 4.6.0 #16555 (Mac OS X ppc), GNU sdobjcopy 2.46.0,
+GNU Make 3.81, Python 3.14.2, macOS 15.6.1 arm64. `objcopy` was absent,
+so the unchanged upstream Makefile selected `sdobjcopy`.
+
+Set `package` to this directory's absolute path, then start in a fresh directory:
 
 ```sh
+package=/Users/mile/work/wt/T-20261031-11-firmware/versions/official-8516-hp
 git clone https://github.com/tinygrad/asm2464pd-firmware.git upstream-8516
 git -C upstream-8516 checkout 8516b7687318c087cb1c0493b2af4923691a4511
-git -C upstream-8516 diff --exit-code
 make -C upstream-8516/handmade wrapped
-cp upstream-8516/handmade/build/firmware_wrapped.bin baseline-first.bin
-make -C upstream-8516/handmade -B wrapped
-cmp baseline-first.bin upstream-8516/handmade/build/firmware_wrapped.bin
-shasum -a 256 upstream-8516/handmade/build/firmware_wrapped.bin
+cmp upstream-8516/handmade/build/firmware_wrapped.bin "$package/baseline-unmodified_wrapped.bin"
+git -C upstream-8516 apply --check "$package/official-8516-hp.patch"
+git -C upstream-8516 apply "$package/official-8516-hp.patch"
+make -C upstream-8516/handmade -B wrapped 'CFLAGS=-mmcs51 --model-small --opt-code-speed --allow-unsafe-read --std-c99 -Isrc --no-xinit-opt -DGIT_VERSION=\"8516b768-CLEAN\"'
+cmp upstream-8516/handmade/build/firmware_wrapped.bin "$package/firmware_wrapped.bin"
 ```
 
-Both builds and the forced-rebuild comparison exited 0. The clean-source
-baseline remains byte-identical across those builds. Input hashes are in the
-manifest. The resulting wrapper differs from the official reference (`cmp`
-exit 1). On this Mac, git needed the existing system proxy, passed per command
-as `git -c http.proxy=http://127.0.0.1:7897`; no git configuration was changed.
+All original compiler flags are retained. Only GIT_VERSION is forced, avoiding
+the Makefile's DIRTY suffix after applying the patch. No Makefile patch is needed.
+A separate clean upstream worktree applied the delivered patch and reproduced
+the candidate byte-for-byte (build and cmp exit 0).
 
-Validate the archived artifact from this directory, using only Python stdlib:
+Validate candidate, baseline, patch identity and wrappers from this directory:
 
 ```sh
 python3 - <<'PY'
 from pathlib import Path
 import hashlib, json, zlib
 m = json.loads(Path('manifest.json').read_text())
-a = m['artifact']
-data = Path(a['file']).read_bytes()
-assert len(data) == a['size']
-assert hashlib.sha256(data).hexdigest() == a['sha256']
-n = int.from_bytes(data[:4], 'little')
-assert n <= 0x10000 and len(data) == n + 10
-body = data[4:4+n]
-assert data[4+n] == 0xA5
-assert data[5+n] == sum(body) & 0xFF
-assert data[6+n:] == zlib.crc32(body).to_bytes(4, 'little')
-assert m['product_string'].encode() + b'\0' in body
-print('PASS: baseline artifact hash, size, wrapper, product')
+for a in (m['artifact'], m['baseline']):
+    data = Path(a['file']).read_bytes()
+    assert len(data) == a['size']
+    assert hashlib.sha256(data).hexdigest() == a['sha256']
+    n = int.from_bytes(data[:4], 'little')
+    assert n <= 0x10000 and len(data) == n + 10
+    body = data[4:4+n]
+    assert data[4+n] == 0xA5
+    assert data[5+n] == sum(body) & 0xFF
+    assert data[6+n:] == zlib.crc32(body).to_bytes(4, 'little')
+    assert m['product_string'].encode() + b'\0' in body
+p = m['hotplug_patch']
+assert hashlib.sha256(Path(p['file']).read_bytes()).hexdigest() == p['sha256']
+print('PASS: candidate, baseline, patch, wrappers, product')
 PY
 ```
 
-Before implementing, resolve why the baseline differs. Planned failure cases
-for the hotplug change: first-boot USB2 fallback must still work; short mode-3
-transients must not reset; sustained detach after SS must avoid the USB2 latch;
-reset must clear software state without looping while absent; reconnect must
-restore 5 Gbps and PCIe 0x78; active data handlers/descriptors must remain official.
-These have not been tested. Immediate-detach versus reconnect reset timing is
-undecided and requires hardware evidence after `GO DEVICE T-20261102-02`.
-Phase 2, big-model throughput and all hardware acceptance remain unverified.
+The actual `flash.py validate_image` function was also extracted and executed
+against both archived images. Source diffs are limited to main.c. The exact
+source text of do_usb_bulk_in, handle_usb_bulk_data and handle_usb_control is
+unchanged. Compiler assembly for those functions and pcie_read_chunk /
+pcie_write_chunk is identical to the local baseline after removing comments
+and generated source-scope suffixes. Corresponding hashes are in manifest.json.
+Headers, descriptors and burst configuration are byte-identical upstream source.
+Linked machine-code addresses can move; this is not a claim that linked data-path
+bytes match the differently built official reference or that FPS is measured.
+
+Failure cases were listed before implementation (recorded in manifest.json).
+Build/packaging/static preservation checks passed. Physical detach, reset,
+USB2-only host, INA failure behavior, GPU init/copy, LTSSM, 5 Gbps, 180-second
+big-model performance and reconnect under load remain untested. Phase 2 must
+provide that hardware evidence. No PD/USB4 or host reconnect code was added.
