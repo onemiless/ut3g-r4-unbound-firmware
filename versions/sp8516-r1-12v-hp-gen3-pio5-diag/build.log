@@ -1,0 +1,23 @@
+['make', '-C', 'handmade', '-B', 'FACTORY_FRONT_RAW_VERSION=ffraw-sp8516-r1', 'build/firmware_factory_front_raw.a24f']
+mkdir -p build/obj
+sdas8051 -l -o -s src/crt0_userfw.s
+mv src/crt0_userfw.rel build/obj/crt0_userfw.rel
+mv src/crt0_userfw.lst build/obj/ 2>/dev/null || true
+mv src/crt0_userfw.sym build/obj/ 2>/dev/null || true
+sdcc -mmcs51 --model-small --opt-code-speed --allow-unsafe-read --std-c99 -Isrc --no-xinit-opt  -DRECOVERY_USERFW=1 -DRECOVERY_RAW_ONLY=1 \
+		-DFACTORY_FRONT_CHAINLOAD_RAW=1 -c src/main.c -o build/obj/main_factory_front_raw.rel
+mkdir -p build
+sdcc -mmcs51 --model-small --opt-code-speed --allow-unsafe-read --std-c99 -Isrc --no-xinit-opt  --code-loc 0x2430 --code-size 0x4AEF --xram-loc 0x0B60 --xram-size 0xA0 --iram-size 0x100 build/obj/crt0_userfw.rel build/obj/main_factory_front_raw.rel -o build/firmware_factory_front_raw.ihx
+Factory-front RAW body: 14862 bytes (loader boundary 19231)
+Built build/firmware_factory_front_raw.a24f: 14926 bytes (14862 body)
+
+['make', '-C', 'factory_front', '-B', 'BUILD=build_a31', 'CFLAGS_EXTRA=-DFACTORY_FRONT_EMBEDDED_RAW=1 -DFACTORY_FRONT_A31=1 \'-DFACTORY_FRONT_A31_CONFIG_HEADER="a31_config.h"\'', 'build_a31/factory_front_loader.bin']
+mkdir -p build_a31
+sdas8051 -l -o -s entry.s
+mv entry.rel build_a31/entry.rel
+mv entry.lst entry.sym build_a31/ 2>/dev/null || true
+sdcc -mmcs51 --model-large --opt-code-size --std-c99 --allow-unsafe-read -I. -I../handmade/src --no-xinit-opt -DFACTORY_FRONT_EMBEDDED_RAW=1 -DFACTORY_FRONT_A31=1 '-DFACTORY_FRONT_A31_CONFIG_HEADER="a31_config.h"' -c loader.c -o build_a31/loader.rel
+sdcc -mmcs51 --model-large --opt-code-size --std-c99 --allow-unsafe-read -I. -I../handmade/src --no-xinit-opt -DFACTORY_FRONT_EMBEDDED_RAW=1 -DFACTORY_FRONT_A31=1 '-DFACTORY_FRONT_A31_CONFIG_HEADER="a31_config.h"' --code-loc 0x6f1f --code-size 0x10c1 --xram-loc 0x5d40 --xram-size 0x2b0 --iram-size 0x100 build_a31/entry.rel build_a31/loader.rel -o build_a31/factory_front_loader.ihx
+sdobjcopy -I ihex -O binary build_a31/factory_front_loader.ihx build_a31/factory_front_loader.bin
+python3 -c "from pathlib import Path; b=Path('build_a31/factory_front_loader.bin').read_bytes(); assert 0 < len(b) <= int('0x10c1', 0); assert b[0] == b[3] == b[6] == b[9] == 2; print(f'factory-front loader: {len(b)} / {int(\"0x10c1\", 0)} bytes (NOFLASH)')"
+factory-front loader: 3833 / 4289 bytes (NOFLASH)
