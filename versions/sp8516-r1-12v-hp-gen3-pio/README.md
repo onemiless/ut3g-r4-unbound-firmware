@@ -38,3 +38,11 @@ git apply -R versions/sp8516-r1-12v-hp-gen3-pio/r1-12v-hp-gen3-pio.patch
 
 The patch already contains the R1-12V-HP-GEN3 changes; do not apply other
 version patches too.
+
+## Build result (2026-11-03, macOS, SDCC 4.6.0 #16555)
+
+- The same toolchain rebuilt R1-12V-HP-GEN3 byte-identical (`11c765385ef95fa9d9dede1d16be5359356d35210627770cbf83d98d12430e93`).
+- `UT3G_SP8516_UNBOUND_R1_OFFLINE.bin`: 98,016 bytes, SHA-256 `5d1d631ddb095b2c4fa0fb37c15930fcef376176a84ca487170538e6b787cfe7`.
+- RAW body 14,182 bytes (GEN3: 14,193); container free 598 bytes.
+
+Status: offline candidate, not yet flashed or bench-tested.
