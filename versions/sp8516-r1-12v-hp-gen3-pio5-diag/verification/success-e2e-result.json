@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "valid": 0,
+  "phase": "chunk ended",
+  "last_observed_b296": 0,
+  "error_observations": 0,
+  "live_request": {
+    "event_seq": 6,
+    "request_seq": 4,
+    "f0_count": 1,
+    "f2_count": 1,
+    "position": 0,
+    "chunk_dwords": 1,
+    "address": "0x0000001300000008",
+    "header_b210_b21f": "203ac6e9d4c0180f0000000800000013",
+    "f0_entry_owner": 4,
+    "last_f2": {
+      "direction": "IN",
+      "sectors": 1,
+      "start_slot": 2,
+      "slots": 1
+    }
+  },
+  "fault_chunk_end": {
+    "valid": false,
+    "b296": 0,
+    "b22a": 0
+  },
+  "raw_hex": "0100000400000000000000000600000004000000010000000100000000000100203ac6e9d4c0180f0000000800000013040180020100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "raw_sha256": "943430cce06db39792297d2ead9344a0923714332b84d94808883908bd039aba",
+  "case": "success",
+  "status": "PASS_COMPILED_RUNTIME_MMIO_E2E",
+  "limits": "uCsim MMIO injection only; physical USB/PCIe and cold boot are unverified",
+  "transcript_sha256": "dbaa6dd5511fe1123b7cbd8406a1bbaf698c7463f43fa6cc81c34a7a993ac40e"
+}

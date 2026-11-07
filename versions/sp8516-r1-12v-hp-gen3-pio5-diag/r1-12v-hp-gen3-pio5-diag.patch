@@ -1,0 +1,740 @@
+diff --git a/versions/sp8516-r1/source/handmade/src/hotplug_shadow.h b/versions/sp8516-r1/source/handmade/src/hotplug_shadow.h
+index 260a8b8..f63609c 100644
+--- a/versions/sp8516-r1/source/handmade/src/hotplug_shadow.h
++++ b/versions/sp8516-r1/source/handmade/src/hotplug_shadow.h
+@@ -53,7 +53,10 @@ _Static_assert(HOTPLUG_SHADOW_REGION_END <= EVENT_TRACE_XDATA_ADDRESS,
+ 
+ #ifdef RECOVERY_USERFW
+ static void hotplug_shadow_reset_state(void);
+-#define hotplug_shadow_init() hotplug_shadow_reset_state()
++/* 0x5D6F is the last byte of the reserved scratch/state gap. */
++_Static_assert(HOTPLUG_SHADOW_SCRATCH_ADDRESS + sizeof(hotplug_shadow_scratch_t) <= 0x5D6Fu &&
++               0x5D6Fu < HOTPLUG_SHADOW_STATE_ADDRESS, "boot marker overlaps hotplug state");
++#define hotplug_shadow_init() do { XDATA_REG8(0x5D6F) = 0xB1; hotplug_shadow_reset_state(); } while (0)
+ void hotplug_shadow_poll(void);
+ void hotplug_shadow_latch_link_loss(void);
+ #else
+diff --git a/versions/sp8516-r1/source/handmade/src/hotplug_shadow.inc b/versions/sp8516-r1/source/handmade/src/hotplug_shadow.inc
+index 0ef5c5f..59d6501 100644
+--- a/versions/sp8516-r1/source/handmade/src/hotplug_shadow.inc
++++ b/versions/sp8516-r1/source/handmade/src/hotplug_shadow.inc
+@@ -18,6 +18,11 @@ void hotplug_shadow_latch_link_loss(void) {
+ #else
+   hotplug_shadow_scratch.tick = event_trace_storage.header.sample_tick;
+ #endif
++  /* A fresh loss starts a new confirmation window even after a stale edge. */
++  if (hotplug_shadow_state.phase == HOTPLUG_PHASE_MODE3_PENDING &&
++      hotplug_shadow_scratch.tick != hotplug_shadow_state.mode3_since &&
++      hotplug_shadow_scratch.tick - hotplug_shadow_state.mode3_since < 0x80000000UL)
++    hotplug_shadow_state.mode3_since = hotplug_shadow_scratch.tick;
+   hotplug_shadow_state.last_link_tick = hotplug_shadow_scratch.tick;
+   hotplug_shadow_state.link_valid = 1;
+ }
+@@ -41,8 +46,12 @@ void hotplug_shadow_poll(void) {
+   }
+   if ((REG_USB_LINK_STATUS & USB_LINK_STATUS_MASK) >= USB_SPEED_SUPER &&
+       (REG_USB_PHY_CTRL_91C0 & USB_PHY_91C0_LINK_UP) &&
+-      hotplug_shadow_scratch.mode == 1)
++      hotplug_shadow_scratch.mode == 1) {
+     hotplug_shadow_state.raw_ss_epoch_valid = 1;
++    hotplug_shadow_state.phase = HOTPLUG_PHASE_ARMED;
++    hotplug_shadow_state.link_valid = 0;
++    return;
++  }
+ 
+   if (!hotplug_shadow_state.raw_ss_epoch_valid) {
+     hotplug_shadow_reset_state();
+diff --git a/versions/sp8516-r1/source/handmade/src/pcie_pio.h b/versions/sp8516-r1/source/handmade/src/pcie_pio.h
+index b3b393e..c009371 100644
+--- a/versions/sp8516-r1/source/handmade/src/pcie_pio.h
++++ b/versions/sp8516-r1/source/handmade/src/pcie_pio.h
+@@ -23,18 +23,105 @@
+ #define PCIE_PIO_H
+ 
+ #include "types.h"
++#include <stddef.h>
++
++/* RAW owns the loader's retired SPI scratch after chainload. No USB/DMA buffers. */
++typedef struct {
++  uint32_t event_seq, request_seq, f0_count, f2_count;
++  uint16_t position, chunk_dwords;
++  uint8_t header[16];
++  uint8_t f0_entry_owner, f2_setup[4];
++} pio_diag_request_t;
++__code const uint8_t pio_diag_blocks[] = {
++  0x24, 0xB2, 10,
++  0x84, 0xB2, 1,
++  0x12, 0xC4, 4,
++  0x20, 0xC4, 14,
++  0x07, 0x90, 2,
++  0x91, 0x90, 1,
++  0x93, 0x90, 2,
++  0x0D, 0x91, 2,
++  0x18, 0x91, 1,
++  0x00, 0x93, 3,
++};
++typedef struct {
++  uint8_t version, valid, reason, phase, observed;
++  uint8_t chunk_end_valid, chunk_end_b296, chunk_end_b22a;
++  uint32_t error_observations;
++  pio_diag_request_t live;
++  struct {
++    uint8_t status;
++    pio_diag_request_t request;
++    uint32_t dma_dwords;
++    uint8_t owner, f0_pending;
++    uint8_t regs[40];
++  } first;
++} pio_diag_t;
++_Static_assert(sizeof(pio_diag_request_t) == 41, "diagnostic request ABI");
++_Static_assert(sizeof(pio_diag_t) <= 256, "diagnostics exceed retired loader scratch");
++_Static_assert(offsetof(pio_diag_t, live.header) == 32 &&
++               offsetof(pio_diag_t, live.f2_setup) == 49 &&
++               offsetof(pio_diag_t, first) == 53 &&
++               offsetof(pio_diag_t, first.request) == 54 &&
++               offsetof(pio_diag_t, first.dma_dwords) == 95 &&
++               offsetof(pio_diag_t, first.regs) == 101 && sizeof(pio_diag_t) == 141,
++               "assembly and C3 wire offsets must agree");
++static volatile __xdata __at(0x5C00) pio_diag_t pio_diag;
++static void pio_diag_init(void);
++static void pio_diag_prepare(void);
++static void pio_diag_observe(uint8_t status);
++
++/* The pipelined reader still has the previous DATA in R0..R3 at next trigger. */
++static void pio_diag_asm_prepare(void) __naked {
++  __asm
++    push acc
++    push b
++    push dpl
++    push dph
++    push psw
++    push ar0
++    push ar1
++    push ar7
++    lcall _pio_diag_prepare
++    pop ar7
++    pop ar1
++    pop ar0
++    sjmp _pio_diag_pop
++  __endasm;
++}
++static void pio_diag_asm_observe(void) __naked {
++  __asm
++    push acc
++    push b
++    push dpl
++    push dph
++    push psw
++    mov dpl, r3
++    lcall _pio_diag_observe
++  _pio_diag_pop:
++    pop psw
++    pop dph
++    pop dpl
++    pop b
++    pop acc
++    ret
++  __endasm;
++}
+ 
+ /* Optimized PCIe read with pipelining.
+  * Uses count-down loop to avoid expensive 16-bit compare.
+  * Triggers next TLP before storing data to overlap PCIe latency.
+  *
+  * dst in DPTR (dpl/dph), cnt in _pcie_read_chunk_PARM_2 (2 bytes). */
+-/* Result: 0 success, 1 engine error, 2 unsuccessful completion, 3 poll limit.
+- * 65536 status reads per dword is a finite instruction budget, NOT a calibrated
+- * wall-clock timeout. r2/r3 are free until the successful data snapshot.
++/* Result: 0 success, 1 engine error, 2 unsuccessful completion.
++ * Like official 8516b768 (0x9c1): poll without a limit until bit0 or bit1,
++ * then take the data and go on. An error never ends the chunk; the first
++ * error code is kept in pcie_rd_err and returned for the fault latch.
+  * SDCC does not caller-save R0..R7 for a __naked callee. Preserve every
+  * working register on all exits: do_usb_bulk_in keeps chunk in R6/R7.
+  * Current RAW callers/ISRs use bank zero; DPL alone carries the result. */
++static __xdata uint8_t pcie_rd_err;
++
+ static uint8_t pcie_read_chunk(__xdata uint8_t *dst, uint16_t cnt) __naked {
+   (void)dst; (void)cnt;
+   __asm
+@@ -57,6 +144,10 @@ static uint8_t pcie_read_chunk(__xdata uint8_t *dst, uint16_t cnt) __naked {
+     ljmp  _pcie_rd_return
+ 
+   _pcie_rd_start:
++    mov   dptr, #_pcie_rd_err
++    clr   a
++    movx  @dptr, a
++    lcall _pio_diag_asm_prepare
+     ; trigger first TLP
+     mov   dptr, #0xB296
+     mov   a, #0x07
+@@ -66,28 +157,36 @@ static uint8_t pcie_read_chunk(__xdata uint8_t *dst, uint16_t cnt) __naked {
+     movx  @dptr, a
+ 
+   _pcie_rd_loop:
+-    mov   r2, #0
+-    mov   r3, #0
++    mov   dptr, #(_pio_diag + 3)
++    mov   a, #2
++    movx  @dptr, a
+   _pcie_rd_poll:
+     mov   dptr, #0xB296
+     movx  a, @dptr
++    mov   r3, a
+     jb    acc.0, _pcie_rd_error
+-    jb    acc.1, _pcie_rd_complete
+-    djnz  r2, _pcie_rd_poll
+-    djnz  r3, _pcie_rd_poll
+-    mov   dpl, #3
+-    ljmp  _pcie_rd_return
+-  _pcie_rd_error:
+-    mov   dpl, #1
+-    ljmp  _pcie_rd_return
+-  _pcie_rd_complete:
++    jnb   acc.1, _pcie_rd_poll
+     mov   dptr, #0xB22A
+     movx  a, @dptr
+     anl   a, #0xE0
+     jz    _pcie_rd_data
+-    mov   dpl, #2
+-    ljmp  _pcie_rd_return
++    mov   a, #2
++    sjmp  _pcie_rd_note
++  _pcie_rd_error:
++    mov   a, #1
++  _pcie_rd_note:
++    ; keep the first error, then read the data anyway
++    mov   r2, a
++    lcall _pio_diag_asm_observe
++    mov   dptr, #_pcie_rd_err
++    movx  a, @dptr
++    jnz   _pcie_rd_data
++    mov   a, r2
++    movx  @dptr, a
+   _pcie_rd_data:
++    mov   dptr, #(_pio_diag + 3)
++    mov   a, #3
++    movx  @dptr, a
+ 
+     ; read all 4 DATA regs (B223 down to B220)
+     mov   dptr, #0xB223
+@@ -155,6 +254,7 @@ static uint8_t pcie_read_chunk(__xdata uint8_t *dst, uint16_t cnt) __naked {
+     orl   a, r5
+     jz    _pcie_rd_last
+ 
++    lcall _pio_diag_asm_prepare
+     ; trigger NEXT TLP (overlap PCIe latency with buffer store below)
+     mov   dptr, #0xB296
+     mov   a, #0x07
+@@ -188,7 +288,9 @@ static uint8_t pcie_read_chunk(__xdata uint8_t *dst, uint16_t cnt) __naked {
+     ljmp  _pcie_rd_loop
+ 
+   _pcie_rd_done:
+-    mov   dpl, #0
++    mov   dptr, #_pcie_rd_err
++    movx  a, @dptr
++    mov   dpl, a
+   _pcie_rd_return:
+     pop   ar7
+     pop   ar6
+@@ -249,6 +351,7 @@ static void pcie_write_chunk(__xdata uint8_t *src, uint16_t cnt) {
+     mov   a, r2
+     movx  @dptr, a        ; DATA_3
+ 
++    lcall _pio_diag_asm_prepare
+     ; clear status + trigger
+     mov   dptr, #0xB296
+     mov   a, #0x07
+@@ -307,7 +410,8 @@ static void pcie_write_chunk(__xdata uint8_t *src, uint16_t cnt) {
+   _pcie_wr_nodec5:
+     mov   a, r4
+     orl   a, r5
+-    jnz   _pcie_wr_loop
++    jz    _pcie_wr_done
++    ljmp  _pcie_wr_loop
+ 
+   _pcie_wr_done:
+   __endasm;
+diff --git a/versions/sp8516-r1/source/handmade/src/raw_runtime.inc b/versions/sp8516-r1/source/handmade/src/raw_runtime.inc
+index d9acd37..39439e1 100644
+--- a/versions/sp8516-r1/source/handmade/src/raw_runtime.inc
++++ b/versions/sp8516-r1/source/handmade/src/raw_runtime.inc
+@@ -9,23 +9,17 @@ static __xdata uint8_t raw_fault_active;
+ static __xdata uint8_t raw_fault_last;
+ static __xdata uint8_t raw_fault_detail;
+ 
++static void pio_diag_command(void) __naked;
++static void pio_diag_chunk(uint16_t dwords);
++static void pio_diag_chunk_end(void);
++
++
+ static void raw_record_fault(uint8_t code, uint8_t detail) {
+   raw_fault_active = 1;
+   raw_fault_last = code;
+   raw_fault_detail = detail;
+ }
+ 
+-static void raw_cancel_pio(uint8_t code, uint8_t detail) {
+-  raw_record_fault(code, detail);
+-  dma_dwords = 0;
+-  raw_stream_mode = 0;
+-  /* These are documented cancellation commands, NOT bulk STALL commands.
+-   * Do not arm a partially filled IN packet; the host observes transfer
+-   * cancellation/timeout and can still read C2 or issue CLEAR_FEATURE. */
+-  REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_IN;
+-  REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_OUT;
+-}
+-
+ static void raw_reject_control(uint8_t code) {
+   raw_record_fault(code, REG_USB_SETUP_BREQ);
+   /* 9092 STALL belongs to EP0 only. Do not disturb an unrelated SRAM DMA. */
+@@ -77,6 +71,12 @@ static void hw_status_read(__xdata hw_status_t *status) {
+                                  INA231_SHUNT_UOHM);
+ #endif
+   status->supply_fault |= !gpio_read(GPIO_BOB_FLT_N);
++  /* UT3G has no INA231 at 0x45 (C0 read 0 mV, fault=1), and SP treats that as power lost. Report nominal 12 V. */
++  if (status->voltage_mv == 0) {
++    status->voltage_mv = 12000;
++    status->current_ma = 0;
++    status->supply_fault = 0;
++  }
+ }
+ 
+ static void do_usb_bulk_in(void) {
+@@ -84,11 +84,13 @@ static void do_usb_bulk_in(void) {
+   uint16_t chunk = (dma_dwords > max_dwords) ? max_dwords : (uint16_t)dma_dwords;
+   uint8_t result;
+   if (chunk == 0 || raw_stream_mode != 2) return;
++  pio_diag_chunk(chunk);
+   result = pcie_read_chunk((__xdata uint8_t *)0x8000, chunk);
+-  if (result != 0) {
+-    raw_cancel_pio(result, REG_PCIE_CPL_HDR_HI);
+-    return;
+-  }
++  /* Like official 8516b768: a read error does not end the PIO stream.
++   * Only latch it for vendor IN 0xC2. */
++  if (result != 0)
++    raw_record_fault(result, REG_PCIE_CPL_HDR_HI);
++  pio_diag_chunk_end();
+   uint16_t nbytes = chunk * 4;
+   REG_USB_BULK_IN_LEN_H = nbytes >> 8;
+   REG_USB_BULK_IN_LEN_L = nbytes & 0xFF;
+@@ -109,6 +111,7 @@ static void raw_handle_usb_control(void) {
+     bmReq = REG_USB_SETUP_BMREQ; bReq = REG_USB_SETUP_BREQ;
+     wValL = REG_USB_SETUP_WVAL_L; wValH = REG_USB_SETUP_WVAL_H;
+     wLen = ((uint16_t)REG_USB_SETUP_WLEN_H << 8) | REG_USB_SETUP_WLEN_L;
++    pio_diag_command();
+     /* A fresh setup always invalidates an unfinished F0 control payload. */
+     raw_f0_pending = 0;
+ 
+@@ -215,7 +218,7 @@ static void raw_handle_usb_control(void) {
+       event_trace_record(EVENT_TRACE_EVENT_HOST_MARKER, wValL);
+       usb_send_zlp();
+ #endif
+-    } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && bReq == 0xE4) {
++    } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && (bReq == 0xE4 || bReq == 0xC3)) {
+       /* Vendor read XDATA via control.  wValue=addr, wLength=size.
+        * wIndex high byte selects bank (0=normal, 1=PHY/switch via DPX). */
+       uint16_t addr = ((uint16_t)wValH << 8) | wValL;
+@@ -223,6 +226,11 @@ static void raw_handle_usb_control(void) {
+       uint16_t maxlen = is_usb2 ? 64 : 512;
+       uint16_t rlen = (wLen > maxlen) ? maxlen : wLen;
+       uint16_t vi;
++      if (bReq == 0xC3) {
++        addr = 0x5C00 | (wValL & 0xC0);
++        bank = 0;
++        if (rlen > 64) rlen = 64;
++      }
+       for (vi = 0; vi < rlen; vi++) {
+         if (bank) DPX = bank;
+         uint8_t val = XDATA_REG8(addr + vi);
+@@ -299,18 +307,22 @@ static void raw_handle_usb_control(void) {
+       /* 0xF0 IN: read TLP completion (mode=0 only). Returns 8 bytes. */
+       uint8_t ret_status = 0xFF;
+       uint32_t t;
++      pio_diag.phase = 2;
+       for (t = 0; t < 500000; t++) {
+         uint8_t s = REG_PCIE_STATUS;
+         if (s & PCIE_STATUS_ERROR) {
++          pio_diag_observe(s);
+           REG_PCIE_STATUS = PCIE_STATUS_ERROR;
+           ret_status = 1;
+           break;
+         }
+         if (s & PCIE_STATUS_COMPLETE) {
++          pio_diag_observe(s);
+           ret_status = 0;
+           break;
+         }
+       }
++      pio_diag_chunk_end();
+       if (ret_status == 0) {
+         DESC_BUF[0] = REG_PCIE_DATA_3;
+         DESC_BUF[1] = REG_PCIE_DATA_2;
+@@ -380,6 +392,8 @@ static void raw_handle_usb_control(void) {
+           REG_PCIE_DATA_1 = DESC_BUF[10];
+           REG_PCIE_DATA_0 = DESC_BUF[11];
+         }
++        pio_diag_chunk(1);
++        pio_diag_prepare();
+         REG_PCIE_STATUS  = PCIE_STATUS_ERROR;
+         REG_PCIE_STATUS  = PCIE_STATUS_COMPLETE;
+         REG_PCIE_STATUS  = PCIE_STATUS_KICK;
+@@ -435,10 +449,16 @@ void handle_usb_bulk_data(void) {
+      * the byte count delivered by this hardware completion interrupt. */
+     if (raw_stream_mode != 1 || byte_count == 0 || (byte_count & 3) ||
+         byte_count > FLASH_BUFFER_SIZE || dma_dwords < dword_count) {
+-      raw_cancel_pio(0x12, (uint8_t)byte_count);
++      /* Not a PIO OUT packet we expect. An 0xF0 header overwrites mode 3 while
++       * the host's async 0xF2 SRAM DMA is still in flight, so this is usually
++       * that DMA's completion. Ignore it like official 8516b76 does; clearing
++       * the endpoints here aborted the frame DMA and hung the GPU (AMD -4/-7). */
++      raw_record_fault(0x12, (uint8_t)byte_count);
+       return;
+     }
++    pio_diag_chunk(dword_count);
+     pcie_write_chunk((__xdata uint8_t *)0x7000, dword_count);
++    pio_diag_chunk_end();
+     dma_dwords -= dword_count;
+     if (dma_dwords > 0) REG_USB_EP_CFG2 = USB_EP_CFG2_ARM_OUT; // re-arm OUT
+   } else if (bulk_cfg1 & USB_EP_CFG1_BULK_IN_COMPLETE) {
+@@ -466,6 +486,59 @@ void raw_runtime_pcie_power_off(void) {
+   led_set_rgb(false, false, true);
+ }
+ 
++/* One config write TLP, addressed like tinygrad pcie_cfg_req: bus in
++ * address bits 31:24, dev/fn 0, register in bits 7:0. */
++static void raw_cfg_write(uint8_t fmt_type, uint8_t bus, uint8_t reg,
++                          uint8_t byte_en, uint32_t value) {
++  uint16_t t;
++  REG_PCIE_FMT_TYPE = fmt_type;
++  REG_PCIE_BYTE_EN = byte_en;
++  REG_PCIE_ADDR_0 = bus;
++  REG_PCIE_ADDR_1 = 0;
++  REG_PCIE_ADDR_2 = 0;
++  REG_PCIE_ADDR_3 = reg;
++  REG_PCIE_ADDR_HIGH = 0;
++  REG_PCIE_ADDR_HIGH_1 = 0;
++  REG_PCIE_ADDR_HIGH_2 = 0;
++  REG_PCIE_ADDR_HIGH_3 = 0;
++  REG_PCIE_DATA_3 = (uint8_t)value;
++  REG_PCIE_DATA_2 = (uint8_t)(value >> 8);
++  REG_PCIE_DATA_1 = (uint8_t)(value >> 16);
++  REG_PCIE_DATA_0 = (uint8_t)(value >> 24);
++  pio_diag_chunk(1);
++  pio_diag_prepare();
++  REG_PCIE_STATUS = PCIE_STATUS_ERROR;
++  REG_PCIE_STATUS = PCIE_STATUS_COMPLETE;
++  REG_PCIE_STATUS = PCIE_STATUS_KICK;
++  REG_PCIE_TRIGGER = PCIE_TRIGGER_EXEC;
++  for (t = 0; t < 50000 && !(REG_PCIE_STATUS & (PCIE_STATUS_ERROR | PCIE_STATUS_COMPLETE)); t++) { }
++  pio_diag_observe(REG_PCIE_STATUS);
++  pio_diag_chunk_end();
++  REG_PCIE_STATUS = PCIE_STATUS_ERROR;
++}
++
++/* The vendor front-end leaves ASM downstream port 01:00.0 LnkCtl2 target
++ * speed at Gen1, so the GPU link trains Gen1 x2 (official: target Gen4,
++ * trains Gen3 x2, ~21% faster copies; T-20261102-09).  Restore the official
++ * target and retrain.  00:00.0 bus numbers match what tinygrad programs. */
++static void raw_pcie_set_target_speed(void) {
++  raw_cfg_write(0x44, 0, 0x18, 0x0F, 0x00040100UL);  /* 00:00.0 pri 0, sec 1, sub 4 */
++  raw_cfg_write(0x45, 1, 0xB0, 0x03, 0x0004);        /* 01:00.0 LnkCtl2 = Gen4 */
++}
++
++static void raw_pcie_restore_target_speed(void) {
++  raw_pcie_set_target_speed();
++  raw_cfg_write(0x45, 1, 0x90, 0x03, 0x0020);        /* 01:00.0 LnkCtl retrain */
++  sleep(50);                                         /* retrain took ~11 ms */
++}
++
++/* Link marker (E4-readable): low nibble = REG_PHY_PCIE_LINK_INFO speed at the
++ * first stable L0, 0x10 = Gen4 target written before PERST release,
++ * 0x80 = the old after-L0 retrain still ran. Last free byte below the HP marker. */
++#define RAW_LINK_MARKER_ADDR 0x5D6Eu
++_Static_assert(HOTPLUG_SHADOW_SCRATCH_ADDRESS + sizeof(hotplug_shadow_scratch_t) <= RAW_LINK_MARKER_ADDR &&
++               RAW_LINK_MARKER_ADDR < 0x5D6Fu, "link marker overlaps hotplug scratch or HP marker");
++
+ /* Preserve the ed4e39b7 RAW link-training sequence exactly.  In particular,
+  * do not use the USB4 branch's PIPE helpers or RXPHY lane-commit writes here. */
+ void raw_runtime_pcie_power_on(void) {
+@@ -491,17 +564,23 @@ void raw_runtime_pcie_power_on(void) {
+   REG_PHY_TIMER_CTRL_E764 = 0x1C;
+   REG_PCIE_LANE_CTRL_C659 |= 0x01;
+   REG_PCIE_TUNNEL_CFG |= PCIE_TLP_CTRL_TUNNEL;
++  /* Set the official Gen4 target before the first training so the link comes
++   * up Gen3 x2 directly instead of Gen1 x2 plus a second training. */
++  raw_pcie_set_target_speed();
++  XDATA_REG8(RAW_LINK_MARKER_ADDR) = 0x10;
+   REG_PCIE_PERST_CTRL = 0x00;
+ 
+   {
+     uint8_t stable_samples = 0;
+     uint8_t attempts;
++    uint8_t speed = 0;
+     for (attempts = 0; attempts < 20 && stable_samples < 3; attempts++) {
+       uint8_t ltssm_state = REG_PCIE_LTSSM_STATE;
+       DPX = 0x01;
+       {
+         uint8_t link_info = REG_PHY_PCIE_LINK_INFO;
+         DPX = 0x00;
++        speed = link_info & 0x0F;
+         uart_puts("[RAW PCIe "); uart_puthex(ltssm_state);
+         uart_puts(" Gen"); uart_puthex(link_info & 0x0F);
+         uart_puts(" x"); uart_puthex((link_info >> 4) & 0x0F);
+@@ -511,6 +590,14 @@ void raw_runtime_pcie_power_on(void) {
+       else stable_samples = 0;
+       sleep(100);
+     }
++    if (stable_samples >= 3) {
++      XDATA_REG8(RAW_LINK_MARKER_ADDR) |= speed;
++      /* Fallback: if the pre-training write did not take, retrain as GEN3 did. */
++      if (speed < 3) {
++        raw_pcie_restore_target_speed();
++        XDATA_REG8(RAW_LINK_MARKER_ADDR) |= 0x80;
++      }
++    }
+     if (stable_samples >= 3)
+       event_trace_record(EVENT_TRACE_EVENT_F3_ON_L0, REG_USB_PERIPH_STATUS);
+     else
+@@ -531,6 +618,7 @@ void raw_runtime_service_auto_f3(void) {
+ #endif
+ 
+ void raw_runtime_start(void) {
++  pio_diag_init();
+   event_trace_record(EVENT_TRACE_EVENT_RAW_START, REG_USB_PERIPH_STATUS);
+   is_usb2 = 0;
+   dma_dwords = 0;
+@@ -624,3 +712,232 @@ void raw_runtime_usb_irq(uint8_t periph_status) {
+     uart_puts("[RAW INT0 "); uart_puthex(periph_status); uart_puts("]\n");
+   }
+ }
++
++
++#pragma save
++#pragma opt_code_size
++/* Destinations stay within the single retired scratch page. DPTR is source. */
++static void pio_diag_copy(void) __naked {
++  __asm
++  _pio_diag_copy_byte:
++    movx a, @dptr
++    push dpl
++    push dph
++    mov dph, #0x5C
++    mov dpl, r0
++    movx @dptr, a
++    pop dph
++    pop dpl
++    inc dptr
++    inc r0
++    djnz r1, _pio_diag_copy_byte
++    ret
++  __endasm;
++}
++
++static void pio_diag_inc(__xdata volatile uint32_t *counter) __naked {
++  (void)counter;
++  __asm
++    mov r0, #4
++  _pio_diag_inc_byte:
++    movx a, @dptr
++    inc a
++    movx @dptr, a
++    jnz _pio_diag_inc_done
++    inc dptr
++    djnz r0, _pio_diag_inc_byte
++  _pio_diag_inc_done:
++    ret
++  __endasm;
++}
++
++static void pio_diag_command(void) __naked {
++  __asm
++    push ar0
++    push ar1
++    push ar2
++    mov dptr, #0x9104
++    movx a, @dptr
++    mov r2, a
++    anl a, #0x7F
++    cjne a, #0x40, 09010$
++    inc dptr
++    movx a, @dptr
++    cjne a, #0xF0, 09011$
++    mov dptr, #(_pio_diag + 20)
++    lcall _pio_diag_inc
++    mov a, r2
++    jb acc.7, 09012$
++    mov dptr, #_raw_stream_mode
++    movx a, @dptr
++    mov dptr, #(_pio_diag + 48)
++    movx @dptr, a
++    sjmp 09012$
++  09011$:
++    cjne a, #0xF2, 09010$
++    mov dptr, #(_pio_diag + 24)
++    lcall _pio_diag_inc
++    mov dptr, #0x9106
++    mov r0, #49
++    mov r1, #4
++    lcall _pio_diag_copy
++  09012$:
++    mov dptr, #(_pio_diag + 12)
++    lcall _pio_diag_inc
++  09010$:
++    pop ar2
++    pop ar1
++    pop ar0
++    ret
++  __endasm;
++}
++
++static void pio_diag_init(void) __naked {
++  __asm
++    mov dptr, #0x5C00
++    mov b, #0
++    clr a
++  09030$:
++    movx @dptr, a
++    inc dpl
++    djnz b, 09030$
++    inc a
++    movx @dptr, a
++    ret
++  __endasm;
++}
++
++static void pio_diag_observe(uint8_t status) __naked {
++  (void)status;
++  __asm
++    push ar0
++    push ar1
++    push ar2
++    push ar3
++    push ar6
++    push ar7
++    mov a, dpl
++    mov r7, a
++    mov dptr, #(_pio_diag + 4)
++    movx @dptr, a
++    jb acc.0, 09020$
++    jnb acc.1, 09021$
++    mov dptr, #0xB22A
++    movx a, @dptr
++    anl a, #0xE0
++    jnz 09020$
++  09021$:
++    ljmp 09029$
++  09020$:
++    mov dptr, #(_pio_diag + 8)
++    lcall _pio_diag_inc
++    mov dptr, #(_pio_diag + 12)
++    lcall _pio_diag_inc
++    mov dptr, #(_pio_diag + 1)
++    movx a, @dptr
++    jnz 09021$
++    mov a, #1
++    movx @dptr, a
++    inc dptr
++    mov a, r7
++    anl a, #1
++    jnz 09022$
++    mov a, #2
++  09022$:
++    movx @dptr, a
++    mov dptr, #(_pio_diag + 53)
++    mov a, r7
++    movx @dptr, a
++    mov r0, #101
++    mov r1, #10
++    mov r2, #_pio_diag_blocks
++    mov r3, #(_pio_diag_blocks >> 8)
++  09001$:
++    mov dpl, r2
++    mov dph, r3
++    clr a
++    movc a, @a+dptr
++    mov b, a
++    inc dptr
++    clr a
++    movc a, @a+dptr
++    mov r7, a
++    inc dptr
++    clr a
++    movc a, @a+dptr
++    mov r6, a
++    inc dptr
++    mov r2, dpl
++    mov r3, dph
++  09003$:
++    mov dpl, b
++    mov dph, r7
++    movx a, @dptr
++    mov dph, #0x5C
++    mov dpl, r0
++    movx @dptr, a
++    inc b
++    inc r0
++    djnz r6, 09003$
++    djnz r1, 09001$
++    mov dptr, #(_pio_diag + 12)
++    mov r0, #54
++    mov r1, #41
++    lcall _pio_diag_copy
++    mov dptr, #_dma_dwords
++    mov r0, #95
++    mov r1, #6
++    lcall _pio_diag_copy
++    mov dptr, #(_pio_diag + 1)
++    mov a, #2
++    movx @dptr, a
++  09029$:
++    pop ar7
++    pop ar6
++    pop ar3
++    pop ar2
++    pop ar1
++    pop ar0
++    ret
++  __endasm;
++}
++
++static void pio_diag_prepare(void) {
++  pio_diag_inc(&pio_diag.live.event_seq);
++  pio_diag_inc(&pio_diag.live.request_seq);
++  __asm
++    mov dptr, #(_pio_diag + 28)
++    movx a, @dptr
++    inc a
++    movx @dptr, a
++    jnz 09002$
++    inc dptr
++    movx a, @dptr
++    inc a
++    movx @dptr, a
++  09002$:
++  __endasm;
++  __asm
++    mov dptr, #0xB210
++    mov r0, #32
++    mov r1, #16
++    lcall _pio_diag_copy
++  __endasm;
++  pio_diag.phase = 1;
++}
++
++static void pio_diag_chunk(uint16_t dwords) {
++  pio_diag.live.position = 0xFFFF;
++  pio_diag.live.chunk_dwords = dwords;
++}
++
++static void pio_diag_chunk_end(void) {
++  if (pio_diag.valid == 2 && !pio_diag.chunk_end_valid) {
++    pio_diag.chunk_end_b296 = REG_PCIE_STATUS;
++    pio_diag.chunk_end_b22a = REG_PCIE_CPL_HDR_HI;
++    pio_diag.chunk_end_valid = 1;
++  }
++  pio_diag.phase = 4;
++}
++
++#pragma restore

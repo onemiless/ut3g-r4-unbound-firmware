@@ -1,0 +1,29 @@
+{
+  "status": "WRITTEN_TRIPLE_VERIFIED_PENDING_POWER_CYCLE",
+  "uid": "4250304833343816113545184c028278",
+  "jedec": [
+    "854012",
+    "854012",
+    "854012"
+  ],
+  "completed_sectors": 64,
+  "controller_restored": true,
+  "protection_restored": true,
+  "source_sha256": "91f6e35383da35ce9a7955fcadff604c2080f633d91d7a9d9a81386f0c8144e8",
+  "wrapper_sha256": "3acb6840dfd3046529401a6088846aab84783fad788af3e48f8546bf447ed76e",
+  "ownboard_full_sha256": "97b1220359ee28a918fa2dbf1ce4313f725bc5af93ee2501d5fc8244c8b9fe1a",
+  "post_full_sha256": [
+    "97b1220359ee28a918fa2dbf1ce4313f725bc5af93ee2501d5fc8244c8b9fe1a",
+    "97b1220359ee28a918fa2dbf1ce4313f725bc5af93ee2501d5fc8244c8b9fe1a",
+    "97b1220359ee28a918fa2dbf1ce4313f725bc5af93ee2501d5fc8244c8b9fe1a"
+  ],
+  "configuration_preserved": true,
+  "tail_and_image1_preserved": true,
+  "source_dirty_diff_preserved": true,
+  "comma_service": "inactive",
+  "read_after_kind": "archive of write-time triple readback, no new USB/SPI operation",
+  "cold_cycle": false,
+  "bmv6_run": false,
+  "snapshot_read": false,
+  "staging": "/data/ut3g-pio5-diag-20261103"
+}

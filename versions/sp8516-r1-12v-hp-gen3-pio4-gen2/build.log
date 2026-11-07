@@ -1,0 +1,7 @@
+{
+  "status": "OFFLINE_CANDIDATE_NOT_FOR_FLASH",
+  "firmware": "UT3G_SP8516_UNBOUND_R1_OFFLINE.bin",
+  "wrapper_sha256": "9f40b6e5b44b6cb01c064641e540a0afd260e4144b6a1fa8b313b94e887fe4d9",
+  "bytes": 98016
+}
+EXIT 0
